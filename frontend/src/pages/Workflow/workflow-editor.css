@@ -1,0 +1,1390 @@
+/* =============================================================
+   沉浸式工作流编辑器样式（自足，不依赖 workflow.css）
+   -------------------------------------------------------------
+   背景与根因：
+   - workflow.css 是列表页内嵌场景写的，里面藏了 4 条响应式媒体查询
+     （≤1100px 三栏→两栏、≤900px 更挤、≤760px 单列 + 固定 600px 高），
+     沉浸页一旦窗口变窄就被压成「手机版大小」。
+   - 因此本表**不复用 workflow.css**，而是用 `.wf-editor` / `.wf-editor-workspace`
+     命名空间自足地重写全部样式，包含结构性规则（节点 absolute 定位、
+     world 的 translate/scale、网格骨架、溢出裁剪）。
+
+   设计约束（对照「网站去 AI 味」）：
+   - 单一主色 var(--primary)，状态色只做 3px 左条 + 小圆点，不铺彩色块；
+   - 文字走语义色（非纯黑），圆角三档（控件 6 / 卡片 10 / 贴边面板 0）；
+   - 节点卡片用 1px 边框 + 选中 2px ring，去掉多层廉价阴影；
+   - 全屏三栏恒定，折叠只改列宽，**永不触发媒体查询改版**。
+   ============================================================= */
+
+/* ---------------- 外壳 ---------------- */
+
+.wf-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--app-font-family);
+  font-size: var(--fs-body);
+}
+
+/* ---------------- 顶栏 ---------------- */
+
+.wf-editor-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 52px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wf-editor-topbar-left,
+.wf-editor-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-editor-topbar-left {
+  flex: 1 1 auto;
+}
+
+.wf-editor-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.wf-editor-back svg {
+  transform: rotate(180deg);
+}
+
+.wf-editor-back:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wf-editor-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 420px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.wf-editor-name::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.wf-editor-name:hover {
+  background: var(--surface-hover);
+}
+
+.wf-editor-name:focus {
+  outline: none;
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.wf-editor-save-state {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wf-editor-save-state.dirty {
+  color: var(--warning);
+}
+
+.wf-editor-save-state em {
+  font-style: normal;
+  color: var(--muted);
+}
+
+.wf-editor-history {
+  display: inline-flex;
+  gap: 2px;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--border);
+}
+
+.wf-editor-history > button:first-child svg {
+  transform: scaleX(-1);
+}
+
+.wf-editor-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.wf-editor-icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wf-editor-icon-btn.active {
+  background: var(--primary-weak);
+  color: var(--primary);
+}
+
+.wf-editor-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.wf-editor-run-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-running);
+}
+
+.wf-editor-run-dot.success {
+  background: var(--success);
+}
+
+.wf-editor-run-dot.failed {
+  background: var(--danger);
+}
+
+.wf-editor-run-dot.cancelled {
+  background: var(--c-skipped);
+}
+
+/* ---------------- 主体 ---------------- */
+
+.wf-editor-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+/* =============================================================
+   三栏画布（覆盖 workflow.css 的 media query 破坏）
+   -------------------------------------------------------------
+   用 .wf-editor .workflow-workspace 双后代选择器 + 显式 grid，
+   特异性压过 workflow.css 里任何 media query 中的单选择器规则。
+   ============================================================= */
+
+.wf-editor .workflow-workspace {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.wf-editor .workflow-workspace:not(.explorer-open) {
+  grid-template-columns: 0 minmax(0, 1fr) 320px;
+}
+
+.wf-editor .workflow-workspace.inspector-closed {
+  grid-template-columns: 240px minmax(0, 1fr) 0;
+}
+
+.wf-editor .workflow-workspace:not(.explorer-open).inspector-closed {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+
+/* ---------------- 左侧：节点库 ---------------- */
+
+.wf-editor .workflow-explorer {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.wf-editor .workflow-workspace:not(.explorer-open) .workflow-explorer {
+  border-right: none;
+  visibility: hidden;
+}
+
+.wf-editor .workflow-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  font-size: 12px;
+}
+
+.wf-editor .workflow-panel-title strong {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.wf-editor .workflow-panel-title span {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wf-editor .workflow-panel-collapse {
+  margin-left: auto;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-panel-collapse:hover {
+  color: var(--text);
+}
+
+/* 当前流程大纲（等同 Figma 图层面板，置顶） */
+.wf-editor .workflow-current-outline {
+  padding: 0 8px 8px;
+  margin: 0 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-editor .workflow-current-outline button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-current-outline button:hover {
+  background: var(--surface-hover);
+}
+
+.wf-editor .workflow-current-outline button.active {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.wf-editor .workflow-current-outline button span:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-editor .workflow-current-outline button small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wf-editor .workflow-current-outline p {
+  margin: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 节点库搜索 + 分类 */
+.wf-editor .workflow-search {
+  width: auto;
+  margin: 0 12px 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.wf-editor .workflow-search:focus {
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+
+.wf-editor .workflow-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 3px;
+  margin: 0 12px 8px;
+  background: var(--surface-muted);
+  border-radius: var(--radius);
+}
+
+.wf-editor .workflow-tabs button {
+  padding: 4px 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-tabs button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.wf-editor .workflow-palette-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wf-editor .workflow-palette-node {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-palette-node:hover {
+  background: var(--surface-hover);
+}
+
+.wf-editor .workflow-palette-node strong,
+.wf-editor .workflow-palette-node small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-editor .workflow-palette-node strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wf-editor .workflow-palette-node small {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wf-editor .workflow-palette-node b {
+  color: var(--muted);
+  font-weight: 400;
+  text-align: center;
+}
+
+.wf-editor .workflow-palette-empty {
+  margin: 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---------------- 中间：画布 ---------------- */
+
+.wf-editor .workflow-canvas-area {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.wf-editor .workflow-canvas-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-canvas-toolbar > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wf-editor .workflow-canvas-toolbar > div:first-child > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-canvas-toolbar em {
+  color: var(--primary);
+  font-style: normal;
+  font-size: 12px;
+}
+
+.wf-editor .workflow-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-editor .workflow-toolbar-actions .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.wf-editor .workflow-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+  cursor: grab;
+}
+
+.wf-editor .workflow-canvas:active {
+  cursor: grabbing;
+}
+
+.wf-editor .workflow-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.wf-editor .workflow-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wf-editor .workflow-edge {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-edge path {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+
+.wf-editor .workflow-edge circle {
+  fill: var(--surface);
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.wf-editor .workflow-edge:hover path {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+
+.wf-editor .workflow-edge-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+/* ---------------- 节点卡片（重做） ---------------- */
+
+.wf-editor .workflow-node-card {
+  position: absolute;
+  width: 250px;
+  min-height: 110px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  cursor: move;
+}
+
+.wf-editor .workflow-node-card:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow);
+}
+
+.wf-editor .workflow-node-card.selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.wf-editor .workflow-node-card.success {
+  border-left: 3px solid var(--success);
+}
+
+.wf-editor .workflow-node-card.danger {
+  border-left: 3px solid var(--danger);
+}
+
+.wf-editor .workflow-node-card.running {
+  border-left: 3px solid var(--primary);
+}
+
+.wf-editor .workflow-node-card.warning {
+  border-left: 3px solid var(--warning);
+}
+
+.wf-editor .workflow-node-card.muted {
+  border-left: 3px solid var(--c-skipped);
+}
+
+.wf-editor .workflow-node-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-editor .workflow-node-card header > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wf-editor .workflow-node-card header strong,
+.wf-editor .workflow-node-card header small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-editor .workflow-node-card header strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wf-editor .workflow-node-card header small {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wf-editor .workflow-node-card header button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wf-editor .workflow-node-card header button:hover {
+  color: var(--danger);
+}
+
+.wf-editor .workflow-node-summary {
+  padding: 10px 11px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  min-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-editor .workflow-node-card footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-node-metric {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-editor .workflow-node-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--surface-muted);
+  color: var(--primary);
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.wf-editor .workflow-node-icon[data-category="数据"] {
+  background: var(--success-weak);
+  color: var(--success);
+}
+
+.wf-editor .workflow-node-icon[data-category="机器学习"] {
+  background: var(--primary-weak);
+  color: var(--primary);
+}
+
+.wf-editor .workflow-node-icon[data-category="AI"] {
+  background: var(--warning-weak);
+  color: var(--warning);
+}
+
+.wf-editor .workflow-state-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-skipped);
+  flex: 0 0 auto;
+}
+
+.wf-editor .workflow-state-dot.success {
+  background: var(--success);
+}
+
+.wf-editor .workflow-state-dot.danger {
+  background: var(--danger);
+}
+
+.wf-editor .workflow-state-dot.running {
+  background: var(--c-running);
+}
+
+.wf-editor .workflow-state-dot.warning {
+  background: var(--warning);
+}
+
+.wf-editor .workflow-state-dot.muted {
+  background: var(--c-skipped);
+}
+
+.wf-editor .workflow-port {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--border-strong);
+  cursor: crosshair;
+}
+
+.wf-editor .workflow-port.input {
+  left: -7px;
+  top: 52px;
+}
+
+.wf-editor .workflow-port.output {
+  right: -7px;
+  top: 52px;
+}
+
+.wf-editor .workflow-port:hover,
+.wf-editor .workflow-port.output.active {
+  background: var(--primary);
+  transform: scale(1.15);
+}
+
+.wf-editor .workflow-empty-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.wf-editor .workflow-empty-canvas strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wf-editor .workflow-empty-canvas span {
+  font-size: 13px;
+}
+
+.wf-editor .workflow-empty-canvas small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wf-editor .workflow-canvas-status {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-canvas-status button {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* ---------------- 右侧：参数面板 ---------------- */
+
+.wf-editor .workflow-inspector-panel {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 16px;
+}
+
+/* 展开时才允许内部滚动；收起时 0 宽列不能挤出残余内容 */
+.wf-editor .workflow-workspace:not(.inspector-closed) .workflow-inspector-panel {
+  overflow-y: auto;
+}
+
+.wf-editor .workflow-workspace.inspector-closed .workflow-inspector-panel {
+  border-left: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.wf-editor .workflow-inspector-panel section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-editor .workflow-inspector-panel section:last-child {
+  border-bottom: none;
+}
+
+.wf-editor .workflow-inspector-panel section > label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.wf-editor .workflow-inspector-panel section > label small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.wf-editor .workflow-inspector-panel section p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.wf-editor .workflow-inspector-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-editor .workflow-inspector-heading h3 {
+  margin: 2px 0 2px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wf-editor .workflow-inspector-heading small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-eyebrow {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wf-editor .workflow-inspector-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.wf-editor .workflow-inspector-desc {
+  padding: 12px 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.wf-editor .workflow-inspector-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.wf-editor .workflow-inspector-status.success {
+  background: var(--success-weak);
+  color: var(--success);
+}
+
+.wf-editor .workflow-inspector-status.danger {
+  background: var(--danger-weak);
+  color: var(--danger);
+}
+
+.wf-editor .workflow-inspector-status.running {
+  background: var(--info-weak);
+  color: var(--info);
+}
+
+.wf-editor .workflow-inspector-empty {
+  padding: 24px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.wf-editor .workflow-inspector-empty strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.wf-editor .workflow-inspector-empty kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.wf-editor .workflow-schema-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.wf-editor .workflow-schema-list span {
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------- 收起后的侧边轨道按钮 ---------------- */
+
+.wf-editor-rail {
+  position: absolute;
+  top: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wf-editor-rail:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wf-editor-rail.left {
+  left: 12px;
+}
+
+.wf-editor-rail.right {
+  right: 12px;
+}
+
+/* ---------------- 执行 / 体检抽屉 ---------------- */
+
+.wf-editor-drawer {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 90vw);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.wf-editor-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-editor-drawer-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.wf-editor-drawer-tabs button {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wf-editor-drawer-tabs button:hover {
+  background: var(--surface-hover);
+}
+
+.wf-editor-drawer-tabs button.active {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.wf-editor-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+/* ---------------- 工作流切换浮层 ---------------- */
+
+.wf-editor-library {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+}
+
+.wf-editor-library-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--c-scrim);
+}
+
+.wf-editor-library-panel {
+  position: absolute;
+  top: 60px;
+  left: 12px;
+  width: min(340px, 90vw);
+  max-height: calc(100% - 72px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.wf-editor-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wf-editor-library-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.wf-editor-library-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wf-editor-library-row:hover {
+  background: var(--surface-hover);
+}
+
+.wf-editor-library-row.active {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.wf-editor-library-row strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.wf-editor-library-row span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wf-editor-library-empty {
+  padding: 20px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------------- 画布空状态（只留一句提示，表单在右侧面板） ---------------- */
+
+.wf-editor-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 400px;
+  text-align: center;
+}
+
+.wf-editor-empty strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wf-editor-empty span {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---------------- 快速起步（右侧参数面板，画布为空时） ---------------- */
+
+.wf-editor-quickstart {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wf-editor-quickstart-head strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wf-editor-quickstart-head p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.wf-editor-quickstart-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wf-editor-quickstart-field select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.wf-editor-quickstart-field select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+
+.wf-editor-quickstart-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* DatasetSelector 基础样式在 ai-lab.css（.ai-lab-page 作用域）里，
+   沉浸页两处都拿不到，这里自足补齐（与 ai-lab 版观感一致）。 */
+.wf-editor .dataset-selector-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wf-editor .dataset-selector-compact select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.wf-editor .dataset-selector-compact select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------------- 草稿恢复提示 / 错误条 ---------------- */
+
+.wf-editor-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 9;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.wf-editor-prompt p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.wf-editor-prompt-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.wf-editor-error {
+  position: absolute;
+  left: 50%;
+  top: 60px;
+  z-index: 10;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 9px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+  box-shadow: var(--shadow);
+}
+
+.wf-editor-error button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* 运行阶段反馈（通用 <TaskProgress>）：位于执行抽屉顶部，与下方运行详情拉开间距 */
+.wf-editor-run-task{margin-bottom:12px}
+
+/* 运行失败：结构化错误列表 */
+.wf-editor-errors {
+  position: absolute;
+  left: 50%;
+  top: 60px;
+  z-index: 11;
+  transform: translateX(-50%);
+  width: min(620px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-weak);
+  box-shadow: var(--shadow);
+}
+.wf-editor-errors-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+}
+.wf-editor-errors-head strong { font-size: 13px; }
+.wf-editor-errors-head button {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--danger);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.wf-editor-error-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.wf-editor-error-item span { color: var(--danger); flex: none; }
+.wf-editor-error-item em {
+  margin-left: auto;
+  flex: none;
+  font-style: normal;
+  color: var(--primary);
+  font-size: 12px;
+}
