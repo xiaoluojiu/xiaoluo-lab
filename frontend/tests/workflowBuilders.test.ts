@@ -21,27 +21,21 @@ function param(type: string, key: string) {
   return p;
 }
 
-/* ------------------------------------------------------------------ */
 /* 改动 1：dataset 参数类型                                            */
-/* ------------------------------------------------------------------ */
 
 test("data.load 与 dataset.read 的 dataset_id 均为 dataset 类型", () => {
   assert.equal(param("data.load", "dataset_id").kind, "dataset");
   assert.equal(param("dataset.read", "dataset_id").kind, "dataset");
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 2：filter / aggregate 结构化类型                               */
-/* ------------------------------------------------------------------ */
 
 test("data.filter 的 conditions 与 data.aggregate 的 aggregations 为结构化类型", () => {
   assert.equal(param("data.filter", "conditions").kind, "conditions");
   assert.equal(param("data.aggregate", "aggregations").kind, "aggregations");
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 3：删除撒谎参数                                                */
-/* ------------------------------------------------------------------ */
 
 test("ml.predict 不含 target_column，ml.evaluate 不含 metrics", () => {
   assert.equal(param("ml.predict", "output_column").kind, "string");
@@ -49,9 +43,7 @@ test("ml.predict 不含 target_column，ml.evaluate 不含 metrics", () => {
   assert.equal(specOf("ml.evaluate")!.params.find((p) => p.key === "metrics"), undefined);
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 3：语义节点多选枚举                                            */
-/* ------------------------------------------------------------------ */
 
 test("data.quality_check / data.statistics / report.summary 的数组参数为 multi enum", () => {
   const checks = param("data.quality_check", "checks");
@@ -79,9 +71,7 @@ test("data.quality_check / data.statistics / report.summary 的数组参数为 m
   );
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 1：AGGREGATION_FUNCS 白名单                                    */
-/* ------------------------------------------------------------------ */
 
 test("AGGREGATION_FUNCS 与后端 AGG_FUNCTIONS 一致，且不含 nunique", () => {
   const values = AGGREGATION_FUNCS.map((o) => o.value);
@@ -89,9 +79,7 @@ test("AGGREGATION_FUNCS 与后端 AGG_FUNCTIONS 一致，且不含 nunique", () 
   assert.ok(!values.includes("nunique"));
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 6：extractRunErrors 结构化解析                                 */
-/* ------------------------------------------------------------------ */
 
 test("extractRunErrors：结构化 details.errors 逐条解析节点 id", () => {
   const items = extractRunErrors({
@@ -109,9 +97,7 @@ test("extractRunErrors：非结构化异常退化为单条 message 且 nodeId �
   assert.match(items[0].message, /别的失败原因/);
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 9：filter-aggregate 模板形状                                   */
-/* ------------------------------------------------------------------ */
 
 test("filter-aggregate 模板：filter 带占位条件行，aggregate 带占位聚合行", () => {
   const template = WORKFLOW_TEMPLATES.find((item) => item.id === "filter-aggregate");

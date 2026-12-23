@@ -21,10 +21,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.agent.intents import strip_result_reference
+from app.agent.limits import chat_history_messages
 from app.agent.llm import LLMMessage, LLMProvider
 from app.agent.models import ANSWER_SOURCE_RULE, AnswerSource, answer_source_llm
 from app.agent.playbooks import PlaybookStep
-from app.agent.intents import strip_result_reference
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,7 @@ _F1_WEAK = 0.50
 _LARGE_ROW_COUNT = 1_000_000
 #: 建议最多几条。堆十条建议等于没有建议。
 _MAX_ADVICE = 5
-#: 对话路径最多带多少条历史、每条最多多少字符（与引擎侧的上限同口径）
-_CHAT_HISTORY_MESSAGES = 8
+#: 每条历史消息最多保留多少字符（与引擎侧的条数上限共同控制上下文）
 _CHAT_HISTORY_ITEM_CHARS = 800
 
 
@@ -702,7 +702,8 @@ def render_chat(
     messages: list[LLMMessage] = [LLMMessage(role="system", content=system)]
     if context.strip():
         messages.append(LLMMessage(role="system", content=f"【会话上下文】\n{context.strip()}"))
-    for item in (history or [])[-_CHAT_HISTORY_MESSAGES:]:
+    history_limit = chat_history_messages()
+    for item in ((history or [])[-history_limit:] if history_limit else []):
         role = str(item.get("role") or "")
         content = " ".join(str(item.get("content") or "").split())
         if role in ("user", "assistant") and content:

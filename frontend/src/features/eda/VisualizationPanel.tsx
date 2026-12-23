@@ -684,9 +684,7 @@ function renderChart(chart: VisualizeChart, data: Record<string, unknown>): Reac
   );
 }
 
-// ----------------------------------------------------------------------
 // 下载（PNG / CSV）
-// ----------------------------------------------------------------------
 
 function ChartActions({
   chart,
@@ -807,10 +805,6 @@ function toCsvRows(chart: VisualizeChart, data: Record<string, unknown>): string
   const y = (data.y as (number | string)[]) ?? [];
   return [["x", "y"], ...x.map((name, i) => [String(name), String(y[i])])];
 }
-
-// ----------------------------------------------------------------------
-// 热力图单元格
-// ----------------------------------------------------------------------
 
 function HeatmapCell({ children, value, label = false }: { children?: ReactNode; value?: number | null; label?: boolean }) {
   const background = label ? undefined : heatColor(value);

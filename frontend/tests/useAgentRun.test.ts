@@ -30,9 +30,7 @@ type RunApi = ReturnType<typeof useAgentRun>;
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// ---------------------------------------------------------------------------
 // 替身：SSE 流
-// ---------------------------------------------------------------------------
 
 interface StreamCtl {
   push(type: string, payload: Record<string, unknown>): void;
@@ -66,9 +64,7 @@ function installSseFetch(): StreamCtl {
   return ctl;
 }
 
-// ---------------------------------------------------------------------------
 // 挂载装置
-// ---------------------------------------------------------------------------
 
 interface HarnessProps {
   sessionId: string | null;
@@ -155,9 +151,7 @@ function watchAborts() {
 
 const BASE: HarnessProps = { sessionId: "s-1", lastRunId: null, switchToken: 0, tools: [] };
 
-// ---------------------------------------------------------------------------
 // 一、Inspector 页签：用户选过之后不许被任何自动逻辑打回
-// ---------------------------------------------------------------------------
 
 test("Inspector 页签不被 rerender 打回 overview", async () => {
   const aborts = watchAborts();
@@ -216,9 +210,7 @@ test("tool_call 事件尊重用户已选中的页签（未选过时仍自动定�
   await h.unmount();
 });
 
-// ---------------------------------------------------------------------------
 // 二、SSE 不许被前端自己误杀
-// ---------------------------------------------------------------------------
 
 test("SSE 收到事件不触发 abort", async () => {
   const aborts = watchAborts();
@@ -255,9 +247,7 @@ test("SSE 收到事件不触发 abort", async () => {
   await h.unmount();
 });
 
-// ---------------------------------------------------------------------------
 // 三、只有切会话 / 卸载 / 新请求顶替才允许清理旧流
-// ---------------------------------------------------------------------------
 
 test("切会话才允许清理旧流（并中断上一条 SSE）", async () => {
   const aborts = watchAborts();

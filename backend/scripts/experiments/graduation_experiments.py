@@ -51,9 +51,7 @@ from sqlalchemy.pool import StaticPool
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
-# ============================================================
 # 安全机制变体（用于构造不同配置的 AgentRuntime）
-# ============================================================
 class _PermissivePermissionManager(PermissionManager):
     """始终 ALLOW，不要求确认 —— 模拟「无权限校验」。"""
 
@@ -76,9 +74,7 @@ def _build_permissive_registry() -> ToolRegistry:
     return reg
 
 
-# ============================================================
 # 环境与样本数据
-# ============================================================
 def _make_classification_df() -> pl.DataFrame:
     """分类任务样本：数值特征 + 整数标签（2 类，线性可分）。"""
     return pl.DataFrame(
@@ -115,9 +111,7 @@ def setup_env() -> dict[str, Any]:
     }
 
 
-# ============================================================
 # 统一请求文本与准确率提取
-# ============================================================
 # 重构后（统一 Agent Loop）不再用 plan_override 固定计划：建模链由确定性
 # playbook（inspect → schema → profile → detect_task → prepare → train）自然产出。
 _AGENT_REQUEST = "分析数据集并训练分类模型"
@@ -164,9 +158,7 @@ def _run_agent(
     return run, interventions
 
 
-# ============================================================
 # 5 个场景
-# ============================================================
 def run_scenario_1_manual(env: dict[str, Any], dataset_id: int) -> dict[str, Any]:
     """场景 1：传统手工分析 —— 直接调用 Service，无 Agent。"""
     ds, data_engine, exp = env["ds"], env["engine"], env["exp"]
@@ -294,9 +286,7 @@ def run_scenario_5_full_agent(env: dict[str, Any], dataset_id: int) -> dict[str,
     }
 
 
-# ============================================================
 # 输出
-# ============================================================
 def _fmt(value: Any, width: int) -> str:
     text = "" if value is None else str(value)
     if len(text) > width:

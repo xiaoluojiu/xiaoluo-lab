@@ -125,7 +125,6 @@ class ReportGenerator:
         report.metadata["chapters"] = chapter_status(report)
         return report
 
-    # ------------------------------------------------------------------
     def _overview_section(self, ds: dict[str, Any]) -> ReportSection:
         name = ds.get("name") or (f"数据集 {ds.get('dataset_id', '-')}" if ds else "未指定")
         lines = [f"本报告的分析对象为数据集「{name}」。"]
@@ -415,10 +414,7 @@ class ReportGenerator:
             text_parts.append("建模与评估结果待补充。")
         return ReportSection(heading=chapter_heading("ml"), content="\n".join(text_parts), tables=tables)
 
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
     # 第六层：报告结尾必须回答「下一步该跑什么实验」
-    # ------------------------------------------------------------------
     @staticmethod
     def _next_action(
         ds: dict[str, Any],

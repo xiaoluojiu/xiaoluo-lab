@@ -22,9 +22,7 @@ function node(id: string, type: string, config: Record<string, unknown> = {}): W
   return { id, type, config };
 }
 
-/* ------------------------------------------------------------------ */
 /* flattenConfig：平铺 / 嵌套两种写法都要能读                          */
-/* ------------------------------------------------------------------ */
 
 test("flattenConfig: 平铺写法原样返回，并剔除画布坐标 __ui", () => {
   const flat = flattenConfig({ dataset_id: 3, __ui: { x: 10, y: 20 } });
@@ -46,9 +44,7 @@ test("flattenConfig: 混合写法下 params 覆盖同名顶层键", () => {
   assert.equal("params" in flat, false);
 });
 
-/* ------------------------------------------------------------------ */
 /* collectMissingConfig                                                */
-/* ------------------------------------------------------------------ */
 
 test("ml.train 缺 target_column 会被判定为缺失", () => {
   const missing = collectMissingConfig([node("train", "ml.train", { params: { model: "rf" } })]);
@@ -104,9 +100,7 @@ test("missingConfigWarnings 输出给体检面板的可读文案（含节点、�
   assert.match(warnings[0], /target_column/);
 });
 
-/* ------------------------------------------------------------------ */
 /* runPreflight：运行按钮的前置闸                                      */
-/* ------------------------------------------------------------------ */
 
 test("runPreflight: 空名字会被闸住", () => {
   const blocker = runPreflight("   ", [node("load", "data.load", { dataset_id: 1 })]);
@@ -152,9 +146,7 @@ test("runPreflight: 多处缺失时给出总数提示", () => {
   assert.equal(blocker.focusNodeId, "t1");
 });
 
-/* ------------------------------------------------------------------ */
 /* 模板：应用后应可直接通过前置校验（或至少不因模板本身的参数不完整而全红） */
-/* ------------------------------------------------------------------ */
 
 test("预置模板应用后，data.load 一律带上数据集 id", () => {
   for (const template of WORKFLOW_TEMPLATES) {

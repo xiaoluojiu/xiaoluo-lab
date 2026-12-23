@@ -2,7 +2,7 @@
 import { client, unwrap } from "./client";
 import { ensureLlmAppliedOnce } from "../lib/llmSync";
 import { useAiLab } from "../store/aiLab";
-import type { AgentCapabilities, AgentEvent, AgentRun, AgentSession } from "../types/agent";
+import type { AgentCapabilities, AgentEvent, AgentPlan, AgentPlanIssue, AgentRun, AgentSession } from "../types/agent";
 
 /**
  * 浏览器保存的连接配置在每个页面生命周期最多同步一次，不产生 LLM Token。
@@ -45,6 +45,36 @@ export function runTraceUrl(runId: string, format: "md" | "json" = "md") {
   return `${import.meta.env.VITE_API_BASE_URL ?? ""}/api/v1/agent/runs/${runId}/trace?format=${format}`;
 }
 
+// 计划 IR：预览 / 编辑后执行
+
+export interface PlanPreview {
+  mode: "chat" | "agent";
+  route: { intent: string; score: number; reason: string; secondary: string[] };
+  plan: AgentPlan;
+  issues: AgentPlanIssue[];
+}
+
+/** 只把一句话变成可编辑任务表：不创建运行、不调用模型、零 Token。 */
+export function previewPlan(content: string, datasetIds: number[] = []) {
+  return unwrap<PlanPreview>(client.post("/agent/plan", { content, dataset_ids: datasetIds }));
+}
+
+export interface PlanEditStep {
+  id: string;
+  tool: string;
+  title: string;
+  enabled: boolean;
+}
+
+/**
+ * 按用户编辑后的任务表恢复执行。
+ *
+ * 只允许在「计划待确认」状态调用：此时还没有任何工具被执行过。
+ */
+export function updateRunPlan(runId: string, steps: PlanEditStep[], approved = true) {
+  return unwrap<AgentRun>(client.post(`/agent/runs/${runId}/plan`, { steps, approved }));
+}
+
 export interface AgentToolInfo {
   name: string;
   description: string;
@@ -68,6 +98,8 @@ export interface SendMessageOptions {
   content: string;
   stream?: boolean;
   datasetIds?: number[];
+  /** auto = 跟随服务端配置；review = 执行前先给可编辑任务表；execute = 直接执行。 */
+  planMode?: "auto" | "review" | "execute";
   onEvent: (event: AgentEvent) => void;
   onDone?: () => void;
   /** 外部取消句柄：组件卸载 / 切会话 / 超时时中断流，避免后端 tail 线程挂到 AGENT_SSE_CONFIRM_WAIT_SECONDS。 */
@@ -79,7 +111,7 @@ export async function sendMessage(sessionId: string, options: SendMessageOptions
   const datasetIds = options.datasetIds ?? useAiLab.getState().datasetIds;
   await ensureAgentLlmBootstrap();
   // 安全约束：confirmed / role 不再由前端传递——高风险确认只能走 /confirm 专用端点。
-  const payload = { content, stream, dataset_ids: datasetIds };
+  const payload = { content, stream, dataset_ids: datasetIds, plan_mode: options.planMode ?? "auto" };
   if (!stream) {
     const run = await unwrap<AgentRun>(client.post(`/agent/sessions/${sessionId}/messages`, payload));
     options.onEvent({ seq: 0, run_id: run.id, type: run.status === "failed" ? "failed" : "completed", payload: { final_answer: run.final_answer, mode: "agent", error: run.error, run_id: run.id }, created_at: Date.now() / 1000 });

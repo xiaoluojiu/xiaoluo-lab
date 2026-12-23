@@ -108,7 +108,6 @@ class ExperimentComparator:
         result.paired_delta = self._paired_delta(runs)
         return result
 
-    # ------------------------------------------------------------------
     def _paired_delta(self, runs: list[Any]) -> dict[str, Any] | None:
         """两个 run 在同一份测试集上的配对差异 + 95% 置信区间。
 
@@ -242,7 +241,6 @@ class ExperimentComparator:
             }
         return {}
 
-    # ------------------------------------------------------------------
     def _params_of(self, run: Any) -> dict[str, Any]:
         exp = getattr(run, "experiment", None)
         if exp is None:

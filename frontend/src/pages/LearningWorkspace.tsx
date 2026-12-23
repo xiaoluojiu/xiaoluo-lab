@@ -76,10 +76,8 @@ export default function LearningWorkspace() {
   const [confirmReset, setConfirmReset] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  // ---------------------------------------------------------------
   // 加载实验（含草稿）。非法 key 不再静默回退到第一个实验，
   // 而是明确告知并给出回列表的路。
-  // ---------------------------------------------------------------
   const loadExperiment = useCallback(
     (key: string) => {
       if (!key) {
@@ -184,9 +182,7 @@ export default function LearningWorkspace() {
     return Math.min(ok.size, total);
   }, [review, experiment]);
 
-  // ---------------------------------------------------------------
   // 保存草稿（真实落库）
-  // ---------------------------------------------------------------
   async function handleSaveDraft() {
     if (!experiment || saving) return;
     setSaving(true);
@@ -205,9 +201,7 @@ export default function LearningWorkspace() {
     }
   }
 
-  // ---------------------------------------------------------------
   // 客观检查（不执行用户代码，后端 AST + 数据探针）
-  // ---------------------------------------------------------------
   async function handleCheck() {
     if (!experiment || checking) return;
     setChecking(true);
@@ -238,9 +232,7 @@ export default function LearningWorkspace() {
     }
   }
 
-  // ---------------------------------------------------------------
   // AI 辅导：显式传 datasetIds，不再漏到全局会话存储
-  // ---------------------------------------------------------------
   async function askAI(mode: HelpMode) {
     if (!experiment || streaming) return;
     setStreaming(true);
@@ -358,9 +350,6 @@ export default function LearningWorkspace() {
     }
   }
 
-  // ---------------------------------------------------------------
-  // 渲染
-  // ---------------------------------------------------------------
   if (page.kind === "loading") {
     return (
       <div className="learning-page learning-workspace-page">

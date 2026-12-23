@@ -50,9 +50,7 @@ export interface NodeSpec {
   params: ParamSpec[];
 }
 
-/* ------------------------------------------------------------------ */
 /* 参数规格                                                            */
-/* ------------------------------------------------------------------ */
 
 const MISSING_STRATEGIES: ParamSpec["options"] = [
   { value: "drop", label: "删除含缺失的行" },

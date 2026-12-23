@@ -79,9 +79,7 @@ from app.services.dataset_service import (
     DatasetService,
 )
 
-# =========================================================
 # Operation Registry
-# =========================================================
 
 OPERATION_REGISTRY: dict[
     str,
@@ -265,9 +263,7 @@ class DataEngineService:
 
         self.executor = MergeExecutor()
 
-    # =========================================================
     # Analysis
-    # =========================================================
 
     def schema(
         self,
@@ -348,9 +344,7 @@ class DataEngineService:
             adaptive_outlier=adaptive_outlier,
         ).to_dict()
 
-    # =========================================================
     # Operation
-    # =========================================================
 
     def available_operations(
         self,
@@ -618,9 +612,7 @@ class DataEngineService:
 
         return result
 
-    # =========================================================
     # Operation Preview
-    # =========================================================
 
     def preview_operation(
         self,
@@ -703,9 +695,7 @@ class DataEngineService:
             "after_profile": after_profile,
         }
 
-    # =========================================================
     # Versioned Operation
-    # =========================================================
 
     def run_operation(
         self,
@@ -783,9 +773,7 @@ class DataEngineService:
 
             raise
 
-    # =========================================================
     # Operation History
-    # =========================================================
 
     def operation_history(
         self,
@@ -817,14 +805,12 @@ class DataEngineService:
             self.dataset_service.db.scalars(stmt)
         )
 
-    # =========================================================
     # Version Timeline / Diff
     #
     # 完全复用已有的 DatasetVersion + Operation：
     # 版本是 DatasetVersion 行，操作来源是 Operation 行（output_version_id -> version.id），
     # 血缘是 DatasetVersion.parent_version_id。这里不新增任何「版本系统」，
     # 只是把已经落库的信息读出来，按时间线组织并算出两个版本之间的差异。
-    # =========================================================
 
     def version_timeline(
         self,
@@ -1070,9 +1056,7 @@ class DataEngineService:
             ],
         }
 
-    # =========================================================
     # Merge
-    # =========================================================
 
     def suggest_mappings(
         self,
@@ -1202,9 +1186,7 @@ class DataEngineService:
             report,
         )
 
-    # =========================================================
     # Multi-file Merge（N 个数据集纵向整合）
-    # =========================================================
 
     def _load_refs(
         self, refs: list[dict[str, Any]]
@@ -1335,9 +1317,7 @@ class DataEngineService:
 
         return dataset_id, output_version, is_new
 
-    # =========================================================
     # Internal
-    # =========================================================
 
     def _record_operation(
         self,

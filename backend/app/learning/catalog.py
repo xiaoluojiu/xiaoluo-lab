@@ -97,9 +97,7 @@ class ExperimentSpec:
     prerequisite: str | None = None
 
 
-# =====================================================================
 # 机器学习主线
-# =====================================================================
 
 _ML_IRIS = ExperimentSpec(
     key="ml-classification-baseline",
@@ -269,9 +267,7 @@ _ML_UNSUPERVISED = ExperimentSpec(
 )
 
 
-# =====================================================================
 # 大模型主线
-# =====================================================================
 
 _LLM_ATTENTION = ExperimentSpec(
     key="llm-attention-mechanism",

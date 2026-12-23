@@ -107,9 +107,7 @@ def _count(table, where) -> int:
         db.close()
 
 
-# ---------------------------------------------------------------------------
 # 运行（run）级删除
-# ---------------------------------------------------------------------------
 def test_delete_single_run_keeps_experiment_and_clears_artifacts(client):
     """删一次运行：记录消失、产物文件清掉，实验本身与它的其它运行都还在。"""
     db = SessionLocal()
@@ -178,9 +176,7 @@ def test_batch_delete_runs_with_empty_list_is_noop(client):
     assert resp.json()["data"]["count"] == 0
 
 
-# ---------------------------------------------------------------------------
 # 实验级批量删除
-# ---------------------------------------------------------------------------
 def test_batch_delete_experiments_removes_runs_and_artifacts(client):
     """批量删实验：「删除选中」要连带运行记录与产物一起清掉，不留悬挂引用。"""
     db = SessionLocal()
@@ -213,9 +209,7 @@ def test_batch_delete_experiments_removes_runs_and_artifacts(client):
         db.close()
 
 
-# ---------------------------------------------------------------------------
 # 已保存报告的批量删除
-# ---------------------------------------------------------------------------
 def _save_report_pair(storage, key: str) -> None:
     """落一份「正文 + 元数据副本」，复刻 save_report 的真实产出结构。"""
     storage.save(key, b'{"title": "t", "dataset": {}, "metadata": {}}')

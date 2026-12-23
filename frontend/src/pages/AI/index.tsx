@@ -165,6 +165,7 @@ export default function AI() {
           <DatasetSelector value={session.selectedDatasets} onChange={session.setSelectedDatasets} multi compact showLabel={false} />
           <span className={`ai-chip${session.selectedDatasets.length ? "" : " warn"}`}>{session.selectedDatasets.length ? `已关联 ${session.selectedDatasets.length} 个数据集` : "未选择数据集"}</span>
           {run.permission && <span className="ai-chip danger">待授权确认</span>}
+          {run.run?.plan?.awaiting_approval && <span className="ai-chip warn">计划待确认</span>}
           {run.clarification && <span className="ai-chip warn">待补充信息</span>}
         </div>
         <div className="ai-context-actions">
@@ -206,6 +207,16 @@ export default function AI() {
               </div>
               <div className="ai-chat-actions">
                 {run.busy && <button className="btn" type="button" onClick={() => void run.stop()} title="在当前步骤结束后停止运行">停止</button>}
+                {/* 计划预览：开启后先给出可编辑任务表，确认后才调用工具（默认关闭）。 */}
+                <button
+                  className={`btn${run.planMode === "review" ? " active" : ""}`}
+                  type="button"
+                  aria-pressed={run.planMode === "review"}
+                  title="开启后，执行前先把可编辑的任务表交给你确认；关闭则直接执行（零 Token）"
+                  onClick={() => run.setPlanMode(run.planMode === "review" ? "auto" : "review")}
+                >
+                  计划预览：{run.planMode === "review" ? "开" : "关"}
+                </button>
                 <button className={`btn ai-panel-toggle${panelOpen ? " active" : ""}`} type="button" aria-pressed={panelOpen} onClick={() => { panelUserCollapsedRef.current = panelOpen; setPanelOpen((v) => !v); }}>
                   {panelOpen ? "收起运行面板" : "展开运行面板"}{(run.busy || run.permission) && <span className="ai-panel-dot" aria-hidden="true" />}
                 </button>
@@ -235,6 +246,9 @@ export default function AI() {
               onToggleSize={() => setPanelSize((v) => (v === "large" ? "normal" : "large"))}
               onCollapse={() => { panelUserCollapsedRef.current = true; setPanelOpen(false); }}
               onRetry={run.busy || !lastUserMessage ? undefined : () => void run.send(lastUserMessage)}
+              onApplyPlan={(steps) => void run.applyPlan(steps)}
+              onCancelPlan={() => void run.stop()}
+              planBusy={run.applyingPlan}
             />
           )}
         </div>

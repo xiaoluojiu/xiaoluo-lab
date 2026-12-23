@@ -13,6 +13,7 @@ from app.models import (  # noqa: F401
     file,
     learning,
     operation,
+    workflow,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "file",
     "learning",
     "operation",
+    "workflow",
 ]

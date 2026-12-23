@@ -160,7 +160,6 @@ class WorkflowExecutor:
         result.status = NodeStatus.FAILED if failed else NodeStatus.SUCCESS
         return result
 
-    # ------------------------------------------------------------------
     @staticmethod
     def _topo_order(workflow: Workflow) -> list[str]:
         """Kahn 拓扑排序（校验已保证无环）。

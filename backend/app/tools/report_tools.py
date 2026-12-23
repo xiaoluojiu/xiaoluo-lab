@@ -178,16 +178,24 @@ class ReportGenerateTool(Tool):
         )
         data = report.to_dict()
 
-        # LLM 撰写正文：输入只有真实工具结果，输出追加到对应小节
+        # LLM 撰写正文：输入只有真实工具结果，输出追加到对应小节。
+        #
+        # 预算口径：
+        # - Agent 上下文（services.usage 非空）只能使用引擎下发的计量 Provider；
+        #   它为空说明本次运行预算已用尽，直接走模板正文，绝不另开不计量的通道。
+        # - 非 Agent 上下文（直接调用 / 旧接口）才回退到进程级 Provider。
         user_request = str(params.get("request") or "").strip()
         narration_applied = False
-        try:
-            payload_before = json.dumps(data, ensure_ascii=False, default=str)
-            data = narrate_and_apply(data, default_provider(), user_request=user_request)
-            narration_applied = json.dumps(data, ensure_ascii=False, default=str) != payload_before
-        except Exception:  # noqa: BLE001 - 叙述失败不能让报告生成失败
-            logger.exception("报告叙述失败，降级为模板正文")
-            data = report.to_dict()
+        budgeted = getattr(services, "usage", None) is not None
+        provider = getattr(services, "llm", None) if budgeted else default_provider()
+        if provider is not None:
+            try:
+                payload_before = json.dumps(data, ensure_ascii=False, default=str)
+                data = narrate_and_apply(data, provider, user_request=user_request)
+                narration_applied = json.dumps(data, ensure_ascii=False, default=str) != payload_before
+            except Exception:  # noqa: BLE001 - 叙述失败不能让报告生成失败
+                logger.exception("报告叙述失败，降级为模板正文")
+                data = report.to_dict()
 
         key = f"{_STORAGE_KEY_PREFIX}{uuid.uuid4().hex}.json"
         # 与 POST /reports/generate 共用同一份落盘逻辑（正文 + 轻量元数据副本），

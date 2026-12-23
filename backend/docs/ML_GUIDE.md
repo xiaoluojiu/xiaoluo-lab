@@ -718,7 +718,6 @@ kmeans (k=3)：
 | 教学接口 | `backend/app/api/v1/experiments.py`（`GET /ml/catalog`、`POST /experiments/{id}/optimize`） |
 | Agent 教学工具 | `backend/app/tools/ml_tools.py`（`MlExplainConfigTool`） |
 | 错误提示对照 | `backend/app/ml_engine/exceptions.py` + 各 `_preflight` |
-| 模块审查报告 | `backend/ML_MODULE_REVIEW.md` |
 | **前端 · 教学目录面板**（流程/参数/指标） | `frontend/src/features/ml/ParamGuide.tsx` |
 | **前端 · 参数调整面板**（核心/进阶 + 类型化控件） | `frontend/src/features/ml/ParamTuner.tsx` |
 | **前端 · 预处理面板**（填补/编码/缩放） | `frontend/src/features/ml/PreprocessPanel.tsx` |

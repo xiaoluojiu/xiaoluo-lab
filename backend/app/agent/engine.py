@@ -41,10 +41,18 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import polars as pl
-
 from app.agent.answer import render, render_chat
 from app.agent.intents import _looks_like_payload, route
-from app.agent.limits import MAX_LLM_CALLS, MAX_STEPS, WALL_CLOCK_SECONDS  # noqa: F401 - 对外保留同名常量
+from app.agent.ir import StepStatus
+from app.agent.limits import (  # noqa: F401 - MAX_* 对外保留同名常量
+    MAX_LLM_CALLS,
+    MAX_STEPS,
+    WALL_CLOCK_SECONDS,
+    chat_history_messages,
+    max_llm_calls,
+    max_steps,
+    max_total_tokens,
+)
 from app.agent.llm import LLMProvider
 from app.agent.models import (
     ANSWER_SOURCE_RULE,
@@ -60,9 +68,11 @@ from app.agent.models import (
     ToolCallStatus,
 )
 from app.agent.permission import Permission
+from app.agent.planner import build_plan, engine_steps, plan_from_dict
 from app.agent.playbooks import SLOT_QUESTIONS, PlaybookStep, get_playbook
 from app.agent.slots import extract_slots
 from app.agent.store import AgentStore
+from app.agent.validator import apply_issue_summary, has_blocking_issue, validate_plan
 from app.core.exceptions import AppException
 from app.tools.base import ToolConfirmationRequired, ToolServices
 from app.tools.context import ToolExecutionContext
@@ -81,9 +91,6 @@ _GROUP_LABELS = {
 #: 单步工具软超时提示阈值（秒）；仅用于日志，工具自身的超时由实现方控制
 SLOW_STEP_SECONDS = 60.0
 
-#: 对话路径最多带多少条历史进 LLM。太少接不上话，太多会挤掉事实摘要 ——
-#: 用户的追问通常只跟最近一两轮有关。
-_CHAT_HISTORY_MESSAGES = 8
 #: 对话上下文最多描述几个数据集（会话绑定的可能很多，全列会撑爆预算）
 _CHAT_CONTEXT_MAX_DATASETS = 2
 #: 单个数据集在上下文里最多列多少个列名
@@ -282,7 +289,6 @@ class AgentEngine:
         self._services_cache: ToolServices | None = None
         self._owns_db = False
 
-    # ------------------------------------------------------------------
     def _services(self) -> ToolServices:
         """按需自建依赖链。同一实例内只建一次，运行结束时由 :meth:`_close` 回收。"""
         if self._services_cache is not None:
@@ -312,9 +318,7 @@ class AgentEngine:
         )
         return self._services_cache
 
-    # ==================================================================
     # 主入口
-    # ==================================================================
     def run(self, run: AgentRun, session: AgentSession) -> AgentRun:
         """执行或恢复一次运行。直接修改并返回传入的 run。"""
         if run.status.terminal:
@@ -360,9 +364,7 @@ class AgentEngine:
         self._services_cache = None
         self._owns_db = False
 
-    # ==================================================================
     # 执行主体
-    # ==================================================================
     @staticmethod
     def _is_fresh(run: AgentRun) -> bool:
         """本次是不是这条 run 的**第一次**执行。
@@ -386,6 +388,8 @@ class AgentEngine:
             )
 
         playbook = get_playbook(route_result.intent)
+        #: 路由未命中、但确实是分析诉求时，可选的大模型规划器产出的计划
+        preset_plan = None
         if playbook.chat_only:
             # ★ 用户贴的是一段参数/JSON，不是需求。交给模型自由发挥会把它当成
             #   需求去猜 —— 实测把半截 JSON 里的 ``"chart": "histogram"`` 读成
@@ -401,52 +405,94 @@ class AgentEngine:
                     ANSWER_SOURCE_RULE,
                     started,
                 )
-            usage = run.token_usage
-            answer, source = render_chat(
-                run.user_request,
-                provider=self._llm_if_budget(run),
-                usage=usage,
-                # ★ 对话不是「无上下文的一问一答」。用户追问「你推荐哪个目标列」
-                # 时，模型必须看得到上一轮跑出来的候选列 —— 少了这两项，它只能
-                # 回答「没有看到你的数据字段」。
-                history=self._chat_history(session, run),
-                context=self._chat_context(session, run),
-            )
-            self._emit(
-                run,
-                EventType.CHAT,
-                {"stage": "direct_chat", "final_answer": answer, "mode": "chat"},
-            )
-            return self._finish(run, RunStatus.COMPLETED, answer, source, started)
+            # 路由没命中关键词，但这句话可能确实是分析诉求（「帮我把每个地区的
+            # 留存画出来看看」）。此时才允许可选的模型规划器介入；没有配置模型
+            # 或预算已用尽时它直接返回 None，链路照旧走对话（零 Token）。
+            if fresh:
+                preset_plan = self._try_llm_plan(run, session)
+            if preset_plan is None and not (run.plan and (run.plan.get("steps") or [])):
+                # 注意：恢复执行（计划已批准 / 工具确认后）时 run.plan 已经存在，
+                # 即使路由仍是「对话」也必须继续执行，而不是重新渲染一段对话。
+                usage = run.token_usage
+                answer, source = render_chat(
+                    run.user_request,
+                    provider=self._llm_if_budget(run),
+                    usage=usage,
+                    # ★ 对话不是「无上下文的一问一答」。用户追问「你推荐哪个目标列」
+                    # 时，模型必须看得到上一轮跑出来的候选列 —— 少了这两项，它只能
+                    # 回答「没有看到你的数据字段」。
+                    history=self._chat_history(session, run),
+                    context=self._chat_context(session, run),
+                )
+                self._emit(
+                    run,
+                    EventType.CHAT,
+                    {"stage": "direct_chat", "final_answer": answer, "mode": "chat"},
+                )
+                return self._finish(run, RunStatus.COMPLETED, answer, source, started)
 
-        steps = playbook.steps
-        if run.plan is None:
-            run.plan = {
-                "goal": playbook.title,
-                "steps": [{"title": s.title, "tool": s.tool, "action": s.tool} for s in steps],
-                "notes": route_result.reason,
-            }
+        # ---- 计划 IR（可校验、可编辑、可追溯）----
+        plan = self._resolve_plan(run, route_result, session, fresh, preset=preset_plan)
+        if plan is None:
+            errors = [
+                str(i.get("message"))
+                for i in ((run.plan or {}).get("issues") or [])
+                if str(i.get("severity")) == "error"
+            ]
+            return self._finish(
+                run, RunStatus.FAILED, "", None, started,
+                error="计划校验未通过：" + ("；".join(errors) if errors else "没有可执行的步骤"),
+            )
+        steps = engine_steps(plan)
+
+        # 计划审批闸门：只在「本次是第一次执行」且计划尚未获批时触发。
+        # 恢复执行（澄清 / 工具确认 / 计划已批）不会再次挂起，否则用户永远走不出确认。
+        if fresh and not plan.approved and self._plan_approval_required(run):
+            plan.awaiting_approval = True
+            run.plan = plan.to_dict()
+            run.pending_confirmation = PermissionRequest(
+                tool="__plan__",
+                arguments={"steps": len(steps)},
+                step_index=-1,
+                reason="请先确认执行计划，确认后才会调用工具",
+            )
+            run.status = RunStatus.WAITING_CONFIRMATION
             self._emit(
                 run,
                 EventType.PLANNING,
                 {
-                    "stage": "plan_ready",
-                    "goal": playbook.title,
+                    "stage": "plan_awaiting_approval",
+                    "goal": plan.goal,
                     "steps": len(steps),
                     "tools": [s.tool for s in steps],
+                    "plan": plan.to_dict(),
+                    "issues": plan.issues,
                 },
             )
+            self._emit(
+                run,
+                EventType.PERMISSION,
+                {**run.pending_confirmation.to_dict()},
+            )
+            self.store.update_run(run)
+            return run
 
         run.status = RunStatus.RUNNING
         self.store.update_run(run)
 
         context = self._context(session, run)
         services = self._services()
+        # 工具内部的 LLM 调用（目前是报告叙述）也必须走同一份预算：
+        # 交给工具一个「计数 + 超预算即拒绝」的 Provider，而不是让它自己
+        # 去 default_provider() 另开一条不计量的通道。
+        services.llm = self._tool_llm(run)
+        services.usage = run.token_usage
         previous = self._restore_previous(run)
         collected: list[tuple[PlaybookStep, Any]] = self._restore_collected(run, steps)
 
         index = run.resume_step
-        while index < len(steps) and index < MAX_STEPS:
+        step_limit = max_steps()
+        while index < len(steps) and index < step_limit:
             self._check_budget(run, started)
             if run.cancel_requested:
                 raise AgentCancelled()
@@ -454,6 +500,8 @@ class AgentEngine:
             step = steps[index]
             tool = self._get_tool(step.tool)
             if tool is None:
+                self._mark_step(run, plan, index, StepStatus.FAILED, f"工具 {step.tool} 未注册")
+                self._block_remaining(run, plan, index + 1)
                 return self._finish(
                     run, RunStatus.FAILED, "", None, started,
                     error=f"工具 {step.tool} 未注册，无法执行该分析",
@@ -472,10 +520,15 @@ class AgentEngine:
                 )
                 tool = self._get_tool(step.tool)
                 if tool is None:
+                    self._mark_step(run, plan, index, StepStatus.FAILED, f"工具 {step.tool} 未注册")
+                    self._block_remaining(run, plan, index + 1)
                     return self._finish(
                         run, RunStatus.FAILED, "", None, started,
                         error=f"工具 {step.tool} 未注册，无法执行该分析",
                     )
+                # 计划里同步成真正执行的工具：否则时间线里显示的是「没跑成的那个」
+                steps[index] = step
+                self._mark_step(run, plan, index, StepStatus.RUNNING, tool=step.tool)
                 params = self._build_params(run, session, step, tool, previous)
                 missing = self._missing_slots(step, tool, params)
 
@@ -510,6 +563,8 @@ class AgentEngine:
             )
             if decision.denied:
                 self._record_call(run, index, step, params, ToolCallStatus.FAILED, None, decision.reason)
+                self._mark_step(run, plan, index, StepStatus.FAILED, decision.reason)
+                self._block_remaining(run, plan, index + 1)
                 return self._finish(run, RunStatus.FAILED, "", None, started, error=decision.reason)
             if decision.needs_confirmation and run.authorized_key != key:
                 return self._request_confirmation(run, step, params, index, decision.reason)
@@ -558,7 +613,9 @@ class AgentEngine:
                     EventType.VALIDATION,
                     {"valid": False, "step_index": index, "errors": list(getattr(result, "errors", []) or [])},
                 )
+                self._mark_step(run, plan, index, StepStatus.FAILED, _first_error(result))
                 if not step.skippable:
+                    self._block_remaining(run, plan, index + 1)
                     return self._finish(
                         run, RunStatus.FAILED, "", None, started,
                         error=_first_error(result) or f"步骤「{step.title}」执行失败",
@@ -570,12 +627,17 @@ class AgentEngine:
                 collected.append((step, result))
             else:
                 self._emit(run, EventType.VALIDATION, {"valid": True, "step_index": index})
+                self._mark_step(run, plan, index, StepStatus.SUCCESS)
                 previous = getattr(result, "data", None) or {}
                 collected.append((step, result))
                 # 只有「改写数据状态」的写操作才推进基线；聚合/合并另存结果，不动基线。
                 self._advance_baseline(session, tool, params, result)
 
             index += 1
+
+        # 步数上限 / 计划提前结束时，没跑到的步骤必须标成 blocked，
+        # 这样最终回答能如实说「哪几步没执行」，而不是假装全做完了。
+        self._block_remaining(run, plan, index)
 
         # ---- 渲染答案 ----
         answer, source = render(
@@ -587,9 +649,218 @@ class AgentEngine:
         )
         return self._finish(run, RunStatus.COMPLETED, answer, source, started)
 
-    # ==================================================================
+    # 计划 IR
+    def _tool_map(self) -> dict[str, Any]:
+        """``{name: Tool}``：计划构建与校验都需要真实工具对象（风险 / 确认标记）。"""
+        try:
+            names = self.tools.names()
+        except Exception:  # noqa: BLE001 - 注册表异常时降级为「无工具信息」
+            return {}
+        mapping: dict[str, Any] = {}
+        for name in names:
+            try:
+                mapping[name] = self.tools.get(name)
+            except Exception:  # noqa: BLE001
+                continue
+        return mapping
+
+    def _resolve_plan(
+        self,
+        run: AgentRun,
+        route_result: Any,
+        session: AgentSession,
+        fresh: bool,
+        *,
+        preset: Any | None = None,
+    ) -> Any | None:
+        """取得本次要执行的计划。
+
+        - 已有计划（恢复 / 用户编辑）→ 原样还原，保住步骤状态与启用标记；
+        - 有 ``preset``（可选的大模型规划器产物）→ 校验后直接采用；
+        - 都没有 → 规则构建 → 独立校验 → 写回 run 并发出 planning 事件。
+
+        校验**有 error 时直接返回 None**（由调用方收成失败），
+        因为带着不存在的工具往下跑只会在工具层炸出更难看懂的错。
+        """
+        tool_map = self._tool_map()
+        has_dataset = bool(session.dataset_ids)
+        limit = max_steps()
+
+        existing = plan_from_dict(run.plan, tools=tool_map) if run.plan else None
+        if existing is not None and existing.steps:
+            issues = validate_plan(
+                existing, tools=tool_map or None, has_dataset=has_dataset, step_limit=limit
+            )
+            apply_issue_summary(existing, issues)
+            run.plan = existing.to_dict()
+            return None if has_blocking_issue(issues) else existing
+
+        from app.core.config import settings
+
+        if preset is not None and preset.steps:
+            issues = validate_plan(
+                preset, tools=tool_map or None, has_dataset=has_dataset, step_limit=limit
+            )
+            apply_issue_summary(preset, issues)
+            run.plan = preset.to_dict()
+            if fresh:
+                self._emit(
+                    run,
+                    EventType.PLANNING,
+                    {
+                        "stage": "plan_ready",
+                        "goal": preset.goal,
+                        "steps": len(preset.active_steps()),
+                        "tools": [s.tool for s in preset.active_steps()],
+                        "plan": preset.to_dict(),
+                        "issues": issues,
+                        "strategy": preset.strategy,
+                    },
+                )
+            return None if has_blocking_issue(issues) else preset
+
+        plan = build_plan(
+            run.user_request,
+            route_result,
+            tools=tool_map or None,
+            enable_recall=bool(getattr(settings, "AGENT_ENABLE_TOOL_RETRIEVAL", True)),
+        )
+        issues = validate_plan(plan, tools=tool_map or None, has_dataset=has_dataset, step_limit=limit)
+        apply_issue_summary(plan, issues)
+        run.plan = plan.to_dict()
+
+        if fresh:
+            self._emit(
+                run,
+                EventType.PLANNING,
+                {
+                    "stage": "plan_ready",
+                    "goal": plan.goal,
+                    "steps": len(plan.active_steps()),
+                    "tools": [s.tool for s in plan.active_steps()],
+                    "plan": plan.to_dict(),
+                    "issues": issues,
+                    "retrieved_tools": plan.retrieved_tools,
+                    "deferred_intents": plan.deferred_intents,
+                },
+            )
+        return None if has_blocking_issue(issues) else plan
+
+    def _plan_approval_required(self, run: AgentRun) -> bool:
+        """本次运行是否需要在执行前让用户确认计划。
+
+        - 请求级 ``plan_mode``：``review`` 强制、``execute`` 强制关闭；
+        - ``auto`` 读取运行时配置 ``AGENT_PLAN_REVIEW``（默认关闭，
+          保持「零 Token 直接执行」的默认体验）。
+        """
+        mode = str(getattr(run, "plan_mode", "auto") or "auto").lower()
+        if mode == "review":
+            return True
+        if mode == "execute":
+            return False
+        from app.core.config import settings
+
+        return bool(getattr(settings, "AGENT_PLAN_REVIEW", False))
+
+    def _try_llm_plan(self, run: AgentRun, session: AgentSession) -> Any | None:
+        """路由未命中时的可选模型规划（默认零 Token：没有模型就直接返回 None）。
+
+        模型只产出计划 JSON；工具名会与注册表比对，未注册的步骤被丢弃，
+        计划仍要过独立校验器。也就是说：**模型输出再离谱也执行不了坏工具**。
+        """
+        from app.core.config import settings
+
+        if not bool(getattr(settings, "AGENT_LLM_PLANNER", True)):
+            return None
+        provider = self._tool_llm(run)
+        if provider is None:
+            return None
+        from app.agent.llm_planner import build_llm_plan, should_try_llm_plan
+
+        if not should_try_llm_plan(run.user_request):
+            return None
+        primary = session.dataset_ids[0] if session.dataset_ids else None
+        brief = self._dataset_brief(primary, session) if primary is not None else ""
+        try:
+            return build_llm_plan(
+                run.user_request,
+                provider=provider,
+                dataset_brief=brief,
+                tool_map=self._tool_map(),
+                step_limit=min(max_steps(), 6),
+            )
+        except Exception:  # noqa: BLE001 - 规划失败必须退回规则链路
+            logger.warning("模型规划异常，退回规则链路（run=%s）", run.id, exc_info=True)
+            return None
+
+    def _mark_step(
+        self,
+        run: AgentRun,
+        plan: Any,
+        index: int,
+        status: StepStatus,
+        error: str = "",
+        *,
+        tool: str | None = None,
+    ) -> None:
+        """更新计划步骤状态并写回 run.plan（持久化，可追溯）。"""
+        if plan is None:
+            return
+        active = plan.active_steps()
+        if not (0 <= index < len(active)):
+            return
+        current = active[index]
+        current.status = status
+        if error:
+            current.error = error
+        if tool:
+            current.tool = tool
+        run.plan = plan.to_dict()
+
+    def _block_remaining(self, run: AgentRun, plan: Any, start: int) -> None:
+        """把 ``start`` 之后还没开始的步骤标成 blocked。"""
+        if plan is None:
+            return
+        active = plan.active_steps()
+        changed = False
+        for step in active[start:]:
+            if step.status in (StepStatus.PENDING, StepStatus.RUNNING):
+                step.status = StepStatus.BLOCKED
+                changed = True
+        if changed or start < len(active):
+            run.plan = plan.to_dict()
+
+    @staticmethod
+    def _plan_epilogue(run: AgentRun) -> str:
+        """计划层面的「没做的事」说明。
+
+        多意图合并、可跳过步骤失败、步数上限，都会让计划里的某些步骤没执行。
+        答案必须**显式说出来**，否则用户以为全做完了 —— 这是旧版多意图只执行
+        一个却不吭声的直接修复。
+        """
+        plan = run.plan or {}
+        steps = plan.get("steps") or []
+        blocked = [
+            str(s.get("title") or s.get("tool") or "")
+            for s in steps
+            if str(s.get("status")) == "blocked" and s.get("enabled", True)
+        ]
+        deferred = [
+            str(d.get("title") or d.get("intent") or "")
+            for d in (plan.get("deferred_intents") or [])
+            if isinstance(d, dict)
+        ]
+        lines: list[str] = []
+        if blocked:
+            lines.append(f"未执行的步骤：{'、'.join(t for t in blocked if t)}。")
+        if deferred:
+            lines.append(
+                f"另外还识别到：{'、'.join(t for t in deferred if t)}。"
+                "本次没有执行，需要的话可以单独说一句。"
+            )
+        return "\n".join(lines)
+
     # 挂起点
-    # ==================================================================
     def _ask(
         self,
         run: AgentRun,
@@ -713,16 +984,15 @@ class AgentEngine:
             return False
         return params.get(step.ask_slot) in (None, "", [])
 
-    # ------------------------------------------------------------------
     # 对话路径的上下文（历史 + 数据概况 + 上一次结论）
-    # ------------------------------------------------------------------
     def _chat_history(self, session: AgentSession, run: AgentRun) -> list[dict[str, str]]:
         """会话里已经发生过的对话，不含本轮请求（它作为 user 单独进 prompt）。"""
         items = list(session.history or [])
         # send_message 先把本轮请求追加进历史，这里要剔除，否则用户的话会出现两次
         if items and items[-1].get("content") == run.user_request:
             items = items[:-1]
-        return [dict(item) for item in items[-_CHAT_HISTORY_MESSAGES:]]
+        limit = chat_history_messages()
+        return [dict(item) for item in items[-limit:]] if limit else []
 
     def _chat_context(self, session: AgentSession, run: AgentRun) -> str:
         """对话可用的事实：绑定了哪些数据集、上一次分析得出了什么。
@@ -795,9 +1065,7 @@ class AgentEngine:
             return " ".join(previous.final_answer.split())[:_CHAT_CONTEXT_ANSWER_CHARS]
         return ""
 
-    # ==================================================================
     # 收尾
-    # ==================================================================
     def _finish(
         self,
         run: AgentRun,
@@ -825,6 +1093,12 @@ class AgentEngine:
             run.final_answer = _failure_answer(error, run)
             run.answer_source = source
 
+        # 计划层面「没做的事」必须说清楚：可跳过步骤失败、步数上限、
+        # 多意图里被推迟的意图，都会在计划里留下 blocked / deferred。
+        epilogue = self._plan_epilogue(run)
+        if epilogue:
+            run.final_answer = f"{run.final_answer.rstrip()}\n\n{epilogue}" if run.final_answer else epilogue
+
         # 本轮画出来的图（内联 SVG）。必须随 completed 事件一起下发：
         # 前端靠这条事件把助手消息追加到对话框，图不跟着走就永远显示不出来。
         charts = _collect_charts(run)
@@ -851,9 +1125,7 @@ class AgentEngine:
         self.store.update_run(run)
         return run
 
-    # ==================================================================
     # 辅助
-    # ==================================================================
     def _emit(self, run: AgentRun, event_type: EventType, payload: dict[str, Any] | None = None) -> AgentEvent:
         return self.store.add_event(run, event_type, payload)
 
@@ -862,12 +1134,32 @@ class AgentEngine:
             raise AgentTimeout()
 
     def _llm_if_budget(self, run: AgentRun) -> LLMProvider | None:
-        """预算内才返回 provider；超预算返回 None，链路自动退回规则路径。"""
+        """预算内才返回 provider；超预算返回 None，链路自动退回规则路径。
+
+        两道闸门缺一不可：
+        - 调用次数（设置页可调，硬天花板兜底）
+        - 累计 Token（厂商回传的真实用量；达到上限后不再发起新调用）
+        """
         if self.llm is None:
             return None
-        if run.token_usage.llm_calls >= MAX_LLM_CALLS:
+        # 以「run 创建时的预算快照」为准，避免运行中改设置导致前后半程口径不一。
+        calls_limit = run.token_usage.max_llm_calls or max_llm_calls()
+        if run.token_usage.llm_calls >= calls_limit:
+            return None
+        budget = run.token_usage.max_total_tokens or max_total_tokens()
+        used = run.token_usage.input_tokens + run.token_usage.output_tokens
+        if budget > 0 and used >= budget:
             return None
         return self.llm
+
+    def _tool_llm(self, run: AgentRun) -> LLMProvider | None:
+        """给工具用的「计量 Provider」：真实累加用量，超预算直接拒绝调用。"""
+        provider = self._llm_if_budget(run)
+        if provider is None:
+            return None
+        from app.agent.llm import CountingProvider
+
+        return CountingProvider(provider, run.token_usage)
 
     @staticmethod
     def _missing_slots(step: PlaybookStep, tool: Any, params: dict[str, Any]) -> list[str]:

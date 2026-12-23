@@ -288,9 +288,7 @@
 .op-risk-medium { background: var(--warning-weak); color: var(--warning); }
 .op-risk-high { background: var(--danger-weak); color: var(--danger); }
 
-/* =============================================================
-   响应式：唯一 6 档阶梯
-   ============================================================= */
+/* 响应式：唯一 6 档阶梯 */
 @media (max-width: 1440px) {
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

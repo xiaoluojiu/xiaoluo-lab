@@ -29,15 +29,20 @@ Create Date: 2026-09-24
 
 SQLite 注意事项
 ---------------
-SQLite 不支持 ``ALTER TABLE ADD CONSTRAINT``，因此走 ``batch_alter_table``
-（Alembic 会以「建新表 + 拷数据 + 改名」的方式重建）。
+SQLite 不支持 ``ALTER TABLE ADD CONSTRAINT``。最初这里走 ``batch_alter_table``
+（建新表 + 拷数据 + 改名），但本项目的每个连接都在 ``connect`` 事件里设置了
+``PRAGMA foreign_keys=ON``，重建表时 ``DROP TABLE dataset_versions`` 会被
+其它表的外键引用挡住（实测报 ``FOREIGN KEY constraint failed``）。
+
+改用**唯一索引**：SQLite 的唯一索引与表级 UNIQUE 约束在冲突仲裁上完全等价
+（同样抛 ``UNIQUE constraint failed``，``DatasetService`` 的 IntegrityError
+重试逻辑照常生效），且不需要重建表、不受外键影响。
 """
 
 from __future__ import annotations
 
 from typing import Sequence, Union
 
-import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0005_dataset_version_unique"
@@ -49,16 +54,13 @@ CONSTRAINT_NAME = "uq_dataset_versions_dataset_id_version"
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("dataset_versions") as batch_op:
-        batch_op.create_unique_constraint(
-            CONSTRAINT_NAME,
-            ["dataset_id", "version"],
-        )
+    op.create_index(
+        CONSTRAINT_NAME,
+        "dataset_versions",
+        ["dataset_id", "version"],
+        unique=True,
+    )
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("dataset_versions") as batch_op:
-        batch_op.drop_constraint(
-            CONSTRAINT_NAME,
-            type_="unique",
-        )
+    op.drop_index(CONSTRAINT_NAME, table_name="dataset_versions")

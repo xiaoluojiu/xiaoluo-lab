@@ -158,8 +158,12 @@ def test_capabilities_shape(client):
     """CapabilitiesPanel 按三层结构取值，缺一层就显示「—」。"""
     caps = _ok(client.get("/api/v1/agent/capabilities"))
     assert set(caps) >= {"agent", "llm", "tools"}
-    assert caps["agent"]["max_steps"] == 8
-    assert caps["agent"]["llm_budget"]["max_calls"] == 4
+    # 上限以**运行时配置**为准（设置页可调），不再是写死的常量；
+    # 这里断言的是「下发值与生效值同源」而不是某个具体数字。
+    from app.agent.limits import max_llm_calls, max_steps
+
+    assert caps["agent"]["max_steps"] == max_steps()
+    assert caps["agent"]["llm_budget"]["max_calls"] == max_llm_calls()
     assert caps["agent"]["context_sections"]
     assert caps["agent"]["agent_policy"]
     assert caps["llm"]["api_key_set"] is False or caps["llm"]["api_key_set"] is True

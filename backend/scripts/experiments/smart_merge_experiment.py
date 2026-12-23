@@ -44,9 +44,7 @@ from sqlalchemy.pool import StaticPool
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
-# ============================================================
 # 环境
-# ============================================================
 def setup_env() -> dict[str, Any]:
     engine_db = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -70,9 +68,7 @@ def _make_dataset_pair(ds: DatasetService, left_df: pl.DataFrame, right_df: pl.D
     return left.id, right.id
 
 
-# ============================================================
 # 7 个场景定义
-# ============================================================
 def _scenarios() -> list[dict[str, Any]]:
     return [
         {
@@ -136,9 +132,7 @@ def _scenarios() -> list[dict[str, Any]]:
     ]
 
 
-# ============================================================
 # 单场景执行
-# ============================================================
 def run_scenario(env: dict[str, Any], sc: dict[str, Any]) -> dict[str, Any]:
     ds, data_engine = env["ds"], env["engine"]
     left_id, right_id = _make_dataset_pair(ds, sc["left"], sc["right"], sc["name"][:2])
@@ -220,9 +214,7 @@ def run_scenario(env: dict[str, Any], sc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ============================================================
 # 输出
-# ============================================================
 def print_table(rows: list[dict[str, Any]]) -> None:
     headers = ["场景", "映射准确", "Top 候选", "合并准确", "错误率", "介入", "实际/期望"]
     widths = [30, 8, 26, 8, 12, 6, 12]

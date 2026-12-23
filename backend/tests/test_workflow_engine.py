@@ -37,9 +37,7 @@ def _workflow(nodes: list, edges: list) -> Workflow:
     return Workflow(name="test", nodes=nodes, edges=edges)
 
 
-# ----------------------------------------------------------------------
 # 1. Executor + 假 runners
-# ----------------------------------------------------------------------
 
 def test_executor_all_success_logs_match_node_count() -> None:
     ex = WorkflowExecutor()
@@ -92,9 +90,7 @@ def test_executor_cancel_at_first_boundary_cancels_remaining() -> None:
     assert len(result.logs) == 3
 
 
-# ----------------------------------------------------------------------
 # 2. WorkflowService（假 runners + NODE_REQUIRED_CONFIG）
-# ----------------------------------------------------------------------
 
 def test_service_create_missing_params_is_a_valid_draft() -> None:
     svc = WorkflowService(
@@ -127,9 +123,7 @@ def test_service_run_missing_target_column_raises_with_node_id() -> None:
     assert any("train" in err for err in exc_info.value.details["errors"])
 
 
-# ----------------------------------------------------------------------
 # 3. 真实 default runners 直调（绕过 data.load）
-# ----------------------------------------------------------------------
 
 def _ml_df(n: int = 200) -> pl.DataFrame:
     return pl.DataFrame(

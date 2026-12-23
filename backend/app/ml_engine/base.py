@@ -33,13 +33,11 @@ import polars as pl
 from app.ml_engine.exceptions import MLEngineException
 
 
-# ----------------------------------------------------------------------
 # 模型产物的完整性信封
 #
 # 格式：magic(4) + hmac_sha256(32) + payload
 # magic 同时承担「这是不是签名过的产物」的判定 —— 没有它就无法区分
 # 「签名不匹配」和「旧版本留下的裸 pickle」，后者必须继续能读。
-# ----------------------------------------------------------------------
 _MAGIC = b"XLB1"
 _DIGEST_SIZE = hashlib.sha256().digest_size  # 32
 
@@ -79,9 +77,7 @@ class ModelAdapter(ABC):
         # 训练耗时（秒），由 fit 记录
         self.fit_seconds_: float | None = None
 
-    # ------------------------------------------------------------------
     # 子类只需实现 _make_estimator；fit/predict 由基类统一编排
-    # ------------------------------------------------------------------
     @abstractmethod
     def _make_estimator(self, params: dict[str, Any]) -> Any:
         """根据参数构造底层 estimator（sklearn 模型实例）。"""
@@ -177,9 +173,7 @@ class ModelAdapter(ABC):
             f"任务类型 {self.task!r} 不支持 evaluate（仅分类 / 回归）"
         )
 
-    # ------------------------------------------------------------------
     # 训练元信息与解释
-    # ------------------------------------------------------------------
     def summary(self) -> dict[str, Any]:
         """模型摘要：名称 / 任务 / 参数 / 特征 / 训练规模。"""
         return {
@@ -199,9 +193,7 @@ class ModelAdapter(ABC):
 
         return explain_feature_importance(self)
 
-    # ------------------------------------------------------------------
     # 持久化：pickle 序列化
-    # ------------------------------------------------------------------
     def to_bytes(self) -> bytes:
         if self.estimator is None:
             raise MLEngineException("模型尚未训练，无可保存内容")
@@ -280,9 +272,7 @@ class ModelAdapter(ABC):
     def load(cls, path: str | Path) -> ModelAdapter:
         return cls.from_bytes(Path(path).read_bytes())
 
-    # ------------------------------------------------------------------
     # 内部工具
-    # ------------------------------------------------------------------
     def _check_numeric(self, X: pl.DataFrame, *, stage: str) -> None:
         non_numeric = [
             name for name, dtype in X.schema.items() if not dtype.is_numeric()

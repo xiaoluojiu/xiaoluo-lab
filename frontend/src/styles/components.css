@@ -13,9 +13,7 @@
    - 浅色 token 自动适配深色主题（本文件仅补少量深色微调）
    ============================================================= */
 
-/* =========================================================
-   1. 按钮（全变体 + 完整交互态）
-   ========================================================= */
+/* 1. 按钮（全变体 + 完整交互态） */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -62,9 +60,7 @@
 .btn-lg { height: var(--control-height-lg); padding: 0 var(--space-6); font-size: 15px; }
 .btn-block { width: 100%; }
 
-/* =========================================================
-   2. 表单控件（input / select / textarea / file）+ 焦点环 + 禁用
-   ========================================================= */
+/* 2. 表单控件（input / select / textarea / file）+ 焦点环 + 禁用 */
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label,
 .field-label { color: var(--text-2); font-size: var(--fs-muted); font-weight: 500; }
@@ -104,9 +100,7 @@ input[type="checkbox"],
 input[type="radio"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; flex: 0 0 auto; }
 input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 
-/* =========================================================
-   3. 徽章 / 标签 / 胶囊
-   ========================================================= */
+/* 3. 徽章 / 标签 / 胶囊 */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -146,9 +140,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 .tag.warning { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); }
 .tag.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 
-/* =========================================================
-   4. 开关 / 分段控件 / 复选卡片
-   ========================================================= */
+/* 4. 开关 / 分段控件 / 复选卡片 */
 .switch { position: relative; display: inline-flex; width: 40px; height: 22px; flex: 0 0 auto; }
 .switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .switch .track { position: absolute; inset: 0; border-radius: var(--radius-full); background: var(--border-strong); transition: background var(--transition-fast); }
@@ -198,9 +190,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 .choice:has(input:checked) { border-color: var(--primary-border); background: var(--primary-soft); }
 .choice input { accent-color: var(--primary); }
 
-/* =========================================================
-   5. 弹窗 / 遮罩 / 抽屉
-   ========================================================= */
+/* 5. 弹窗 / 遮罩 / 抽屉 */
 .modal-overlay,
 .dialog-mask {
   position: fixed;
@@ -255,9 +245,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
   box-shadow: inset 0 0 0 1px var(--primary, var(--accent));
 }
 
-/* =========================================================
-   6. 提示条 / 告警（info / success / warning / danger）
-   ========================================================= */
+/* 6. 提示条 / 告警（info / success / warning / danger） */
 .alert {
   display: flex;
   align-items: flex-start;
@@ -282,9 +270,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 /* 与 primitives.css 的 .note-hint 对齐 */
 .note-hint.is-info { border-left-color: var(--info); background: var(--info-weak); color: color-mix(in srgb, var(--info) 72%, var(--text)); }
 
-/* =========================================================
-   7. 进度条 / 加载指示
-   ========================================================= */
+/* 7. 进度条 / 加载指示 */
 .progress {
   width: 100%;
   height: 8px;
@@ -315,9 +301,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 }
 @keyframes spinner-rotate { to { transform: rotate(360deg); } }
 
-/* =========================================================
-   8. 头像 / 分隔线 / 工具提示
-   ========================================================= */
+/* 8. 头像 / 分隔线 / 工具提示 */
 .avatar {
   display: inline-flex;
   align-items: center;
@@ -357,9 +341,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 }
 .tooltip:hover > .tip { opacity: 1; }
 
-/* =========================================================
-   9. 表格增强（token 驱动；行 hover / 排序 / 选中）
-   ========================================================= */
+/* 9. 表格增强（token 驱动；行 hover / 排序 / 选中） */
 .data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-control); }
 .data-table th {
   text-align: left;
@@ -504,9 +486,7 @@ input[type="file"] { padding: 7px 10px; font-size: var(--fs-muted); }
 .info-hint:first-child:hover .info-hint-pop,
 .info-hint:first-child:focus-within .info-hint-pop { transform: translateX(0) translateY(0); }
 
-/* =========================================================
-   12. 深色主题微调（token 已自动适配，此处仅补必要差异）
-   ========================================================= */
+/* 12. 深色主题微调（token 已自动适配，此处仅补必要差异） */
 html[data-theme="dark"] .btn { background: var(--surface-2); border-color: var(--border); color: var(--text); }
 html[data-theme="dark"] .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
 html[data-theme="dark"] .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -537,9 +517,7 @@ html[data-theme="dark"] .tooltip > .tip { background: var(--text); color: var(--
 html[data-theme="dark"] .sidebar .logo-mark { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.4); }
 html[data-theme="dark"] .info-hint-pop { background: var(--surface-2); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
 
-/* =========================================================
-   13. 动效降级
-   ========================================================= */
+/* 13. 动效降级 */
 @media (prefers-reduced-motion: reduce) {
   .btn:active:not(:disabled),
   .switch .thumb,

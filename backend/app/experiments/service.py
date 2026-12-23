@@ -189,9 +189,7 @@ class ExperimentService:
         self.db = db
         self.dataset_service = dataset_service
 
-    # ------------------------------------------------------------------
     # create / get / list
-    # ------------------------------------------------------------------
     def create(
         self,
         *,
@@ -352,9 +350,7 @@ class ExperimentService:
 
         return items, latest, int(total)
 
-    # ------------------------------------------------------------------
     # delete：先清理 runs 产物（model/pipeline），再依赖 ORM 级联删除
-    # ------------------------------------------------------------------
     def _delete_run_artifacts(self, run: ExperimentRun) -> None:
         """删除**单次运行**在存储层的产物（model.pkl / pipeline.pkl）。
 
@@ -410,9 +406,7 @@ class ExperimentService:
         self.db.commit()
         return len(experiments)
 
-    # ------------------------------------------------------------------
     # delete run：实验历史里「只删掉某一次运行」，实验本身保留
-    # ------------------------------------------------------------------
     def delete_run(self, run_id: int) -> None:
         run = self.get_run(run_id)
         self._delete_run_artifacts(run)
@@ -433,9 +427,7 @@ class ExperimentService:
         self.db.commit()
         return len(runs)
 
-    # ------------------------------------------------------------------
     # run：加载数据 -> 预处理（防泄漏） -> 训练 -> 评估 -> 记录
-    # ------------------------------------------------------------------
     def run(
         self,
         experiment_id: int,
@@ -1228,9 +1220,7 @@ class ExperimentService:
                 )
         return MODEL_REGISTRY.create(exp.model, params)
 
-    # ------------------------------------------------------------------
     # 推理：加载训练产物（model.pkl + pipeline.pkl）对新数据做预测
-    # ------------------------------------------------------------------
     def _predict_full(
         self,
         run_id: int,
@@ -1527,9 +1517,7 @@ class ExperimentService:
             return None
         return obj if isinstance(obj, PreprocessingPipeline) else None
 
-    # ------------------------------------------------------------------
     # runs 与 compare
-    # ------------------------------------------------------------------
     def list_runs(self, experiment_id: int) -> list[ExperimentRun]:
         self.get(experiment_id)
         stmt = (

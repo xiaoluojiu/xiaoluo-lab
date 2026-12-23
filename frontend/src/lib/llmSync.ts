@@ -19,7 +19,13 @@
  * - api/agent.ts 的隐式同步改为直接复用本模块，避免各写一套。
  */
 import { getLlmSettings, updateLlmSettings, type LlmModelSettings } from "../api/settings";
-import { llmFingerprint, llmMatchesBackend, readBrowserLlm, type BrowserLlmConfig } from "./browserLlm";
+import {
+  llmFingerprint,
+  llmMatchesBackend,
+  normalizeBaseUrl,
+  readBrowserLlm,
+  type BrowserLlmConfig,
+} from "./browserLlm";
 
 export type ApplyResult =
   | { status: "applied"; model: LlmModelSettings }
@@ -53,7 +59,14 @@ export async function applyLlmToBackend(
    * 并且因为 force:true 跳过一致性判断，界面还提示「已保存并应用」。
    * 现在调用方可以把表单值显式传进来，storage 只作为「没传」时的兜底。
    */
-  const browser = options.config ?? readBrowserLlm();
+  const raw = options.config ?? readBrowserLlm();
+  // 归一后再比较指纹 / 再推送：历史会话里可能还存着 /anthropic 这类错地址，
+  // 不归一的话「后端已修正、浏览器仍是旧值」，指纹永远不一致，导致每次进页面都重写配置。
+  const browser: BrowserLlmConfig = {
+    ...raw,
+    base_url: normalizeBaseUrl(raw.base_url),
+    model: raw.model.trim(),
+  };
   if (!isBrowserLlmComplete(browser)) return { status: "not-configured" };
 
   let server = options.serverState ?? null;

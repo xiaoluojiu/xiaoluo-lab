@@ -273,9 +273,7 @@
 .settings-confirm-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .settings-confirm-list li { line-height: 1.55; }
 
-/* =============================================================
-   工具授权列表
-   ============================================================= */
+/* 工具授权列表 */
 .settings-tool-list { display: grid; gap: 10px; }
 
 .settings-tool-row {
@@ -312,9 +310,7 @@
 .settings-tool-switch { display: flex; align-items: center; gap: 10px; margin-top: 10px; cursor: pointer; }
 .settings-tool-switch-text { color: var(--muted); font-size: var(--app-muted-size); }
 
-/* =============================================================
-   响应式
-   ============================================================= */
+/* 响应式 */
 @media (max-width: 1100px) {
   .settings-layout { grid-template-columns: 196px minmax(0, 1fr); gap: 18px; }
 }

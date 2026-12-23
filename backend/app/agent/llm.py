@@ -34,7 +34,6 @@ from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 import httpx
-
 from app.core.exceptions import AppException
 
 logger = logging.getLogger(__name__)
@@ -66,6 +65,54 @@ def _thinking_payload(model: str, base_url: str) -> dict[str, Any]:
     if "deepseek" not in text:
         return {}
     return {"thinking": {"type": "disabled"}}
+
+
+#: DeepSeek 同时提供 Anthropic 兼容入口，多出的正是这个后缀。
+#: 用户从文档里复制到它，就会得到 ``/anthropic/chat/completions`` —— 一个稳定的 404。
+_ANTHROPIC_SUFFIXES = ("/anthropic/v1", "/anthropic")
+
+#: 允许「只填域名」的厂商：OpenAI 的兼容入口固定在 /v1 下。
+_OPENAI_HOSTS = ("api.openai.com",)
+
+
+def normalize_base_url(base_url: str) -> str:
+    """把用户填写的 Base URL 归一成 **OpenAI 兼容根地址**。
+
+    设置页允许手填，实测最常见的四类错误都会导致「测试连接通过 / Agent 却
+    一直失败」或直接 404：
+
+    1. ``https://api.deepseek.com/anthropic`` —— 这是 Anthropic 协议入口，
+       本平台只实现 OpenAI 协议；去掉后缀后才是 ``/chat/completions`` 的根地址。
+    2. ``https://api.deepseek.com/v1/chat/completions`` —— 粘贴了整条端点，
+       代码会再拼一次 ``/chat/completions``。
+    3. ``api.deepseek.com`` —— 缺协议。
+    4. 末尾多余的 ``/``。
+
+    归一在这里而不是调用方：Provider 是唯一发请求的地方，构造时就修好，
+    即使数据库/落盘配置里存着旧值，也不需要用户再去设置页改一遍。
+    """
+    text = (base_url or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        # 本机调试默认 http，其它一律 https
+        host = text.split("/", 1)[0].lower()
+        scheme = "http" if host.startswith(("localhost", "127.0.0.1", "0.0.0.0")) else "https"
+        text = f"{scheme}://{text}"
+    text = text.rstrip("/")
+    lower = text.lower()
+    if lower.endswith("/chat/completions"):
+        text = text[: -len("/chat/completions")].rstrip("/")
+        lower = text.lower()
+    for suffix in _ANTHROPIC_SUFFIXES:
+        if lower.endswith(suffix):
+            text = text[: -len(suffix)].rstrip("/")
+            break
+    host = text.split("://", 1)[-1].split("/", 1)[0].lower()
+    path = text.split("://", 1)[-1].split("/", 1)[1] if "/" in text.split("://", 1)[-1] else ""
+    if host in _OPENAI_HOSTS and not path:
+        text = f"{text}/v1"
+    return text
 
 
 class LLMException(AppException):
@@ -174,8 +221,8 @@ class OpenAICompatibleProvider(LLMProvider):
         client: httpx.Client | None = None,
         thinking: str | None = None,
     ) -> None:
-        self.base_url = (base_url or "").rstrip("/")
-        self.model = model or ""
+        self.base_url = normalize_base_url(base_url)
+        self.model = (model or "").strip()
         # 凭据只存实例字段，不参与 repr / 日志 / 快照
         self._api_key = api_key or ""
         self.timeout = float(timeout) if timeout else _DEFAULT_TIMEOUT
@@ -372,6 +419,66 @@ class OpenAICompatibleProvider(LLMProvider):
 def _clip(text: str, limit: int = 500) -> str:
     text = (text or "").strip()
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+class CountingProvider(LLMProvider):
+    """计量 + 预算闸门的 Provider 包装。
+
+    用途：把「工具内部的 LLM 调用」纳入与 Agent 主链路相同的预算口径。
+    典型场景是 ``report.generate`` 的正文叙述 —— 它在此之前直接
+    ``default_provider()`` 另开通道，用量既不进 ``TokenUsage``，也不受
+    ``max_total_tokens`` 约束。
+
+    两道闸门在**每次调用前**检查，因此超预算时调用方拿到的是明确的
+    ``LLM_BUDGET_EXHAUSTED``，可以按业务需要降级（报告工具会退回模板正文），
+    而不是悄悄多烧一次额度。
+    """
+
+    def __init__(self, inner: LLMProvider, usage: Any) -> None:
+        self._inner = inner
+        self._usage = usage
+        self.name = getattr(inner, "name", "unknown")
+        self.model = getattr(inner, "model", "")
+
+    def capability_snapshot(self) -> dict[str, Any]:
+        return self._inner.capability_snapshot()
+
+    def chat(
+        self,
+        messages: Sequence[LLMMessage],
+        *,
+        temperature: float = 0.0,
+        max_tokens: int | None = None,
+        response_format: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> LLMResponse:
+        calls_limit = int(getattr(self._usage, "max_llm_calls", 0) or 0)
+        if calls_limit > 0 and int(getattr(self._usage, "llm_calls", 0)) >= calls_limit:
+            raise LLMException(
+                "本次运行的 LLM 调用次数已用尽",
+                code="LLM_BUDGET_EXHAUSTED",
+                details={"max_calls": calls_limit},
+            )
+        total_limit = int(getattr(self._usage, "max_total_tokens", 0) or 0)
+        used = int(getattr(self._usage, "input_tokens", 0)) + int(getattr(self._usage, "output_tokens", 0))
+        if total_limit > 0 and used >= total_limit:
+            raise LLMException(
+                "本次运行的 Token 预算已用尽",
+                code="LLM_BUDGET_EXHAUSTED",
+                details={"max_total_tokens": total_limit, "used_tokens": used},
+            )
+
+        response = self._inner.chat(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+            timeout=timeout,
+        )
+        self._usage.llm_calls = int(getattr(self._usage, "llm_calls", 0)) + 1
+        self._usage.input_tokens = int(getattr(self._usage, "input_tokens", 0)) + response.usage.input_tokens
+        self._usage.output_tokens = int(getattr(self._usage, "output_tokens", 0)) + response.usage.output_tokens
+        return response
 
 
 def build_default_provider() -> OpenAICompatibleProvider | None:

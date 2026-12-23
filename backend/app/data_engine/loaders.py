@@ -12,9 +12,7 @@ import polars as pl
 
 from app.data_engine.exceptions import LoadError, UnsupportedFormat
 
-# =========================================================
 # 基类与统一接口
-# =========================================================
 
 LoadSource = bytes | str | PurePosixPath | PureWindowsPath
 
@@ -85,9 +83,7 @@ def _extension_of(
     return f".{filename.rsplit('.', 1)[-1].lower()}"
 
 
-# =========================================================
 # CSV Loader
-# =========================================================
 
 COMMON_SEPARATORS = (
     ",",
@@ -388,9 +384,7 @@ class CSVLoader(Loader):
         ).metadata
 
 
-# =========================================================
 # Excel Loader
-# =========================================================
 
 
 class ExcelLoader(Loader):
@@ -489,9 +483,7 @@ class ExcelLoader(Loader):
         }
 
 
-# =========================================================
 # JSON Loader
-# =========================================================
 
 
 class JSONLoader(Loader):
@@ -579,9 +571,7 @@ class JSONLoader(Loader):
         return self.load(source, **options).metadata
 
 
-# =========================================================
 # Parquet Loader
-# =========================================================
 
 
 class ParquetLoader(Loader):
@@ -633,9 +623,7 @@ class ParquetLoader(Loader):
             ) from exc
 
 
-# =========================================================
 # ARFF Loader（Weka 属性-关系文件格式）
-# =========================================================
 
 
 class ArffLoader(Loader):
@@ -895,9 +883,7 @@ class ArffLoader(Loader):
         return raw
 
 
-# =========================================================
 # Loader 注册表
-# =========================================================
 
 
 class LoaderRegistry:

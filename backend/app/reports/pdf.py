@@ -122,11 +122,9 @@ def _add_table(pdf: Any, table: dict[str, Any]) -> None:
     pdf.set_font("cjk", size=9)
     pdf.set_draw_color(180, 180, 180)
     pdf.set_fill_color(238, 243, 251)
-    # 表头
     for h in headers:
         pdf.cell(col_w, 8, _fit(pdf, h, col_w), border=1, fill=True)
     pdf.ln(8)
-    # 数据行
     for row in rows:
         cells = [_fit(pdf, c, col_w) for c in (list(row) + [""] * len(headers))[: len(headers)]]
         for c in cells:

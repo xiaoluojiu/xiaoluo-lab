@@ -27,6 +27,45 @@ MAX_LLM_CALLS = 4
 #: 已落库、run 却被判「运行超时」失败，用户看到超时而非指标。
 WALL_CLOCK_SECONDS = 600.0
 
+#: 运行时配置只能「在硬天花板以内」调整。上限本身必须存在：
+#: 设置页允许填 50 次，但一次失控的循环不应该真的烧掉 50 次调用。
+HARD_MAX_STEPS = 24
+#: 与设置页允许的最大值对齐：否则用户填 50、实际生效 20，又是一个「假开关」。
+#: 真正的成本兜底交给 max_total_tokens（设置页同样可调，上限 300000）。
+HARD_MAX_LLM_CALLS = 50
+HARD_MAX_HISTORY_MESSAGES = 50
+
+
+def _setting_int(name: str, fallback: int) -> int:
+    """读取运行时配置；缺失/非法时回退到常量。"""
+    from app.core.config import settings
+
+    raw = getattr(settings, name, fallback)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def max_steps() -> int:
+    """本次运行实际生效的步数上限（设置页可调，硬天花板兜底）。"""
+    return max(1, min(_setting_int("AGENT_MAX_STEPS", MAX_STEPS), HARD_MAX_STEPS))
+
+
+def max_llm_calls() -> int:
+    """本次运行实际生效的 LLM 调用次数上限。
+
+    此前引擎直接用常量 4，设置页写进 ``settings.AGENT_LLM_MAX_CALLS`` 的值
+    从未被读取 —— 一个「看起来能调、实际不生效」的假开关。现在以配置为准，
+    同时保留硬天花板防止失控循环。
+    """
+    return max(1, min(_setting_int("AGENT_LLM_MAX_CALLS", MAX_LLM_CALLS), HARD_MAX_LLM_CALLS))
+
+
+def chat_history_messages() -> int:
+    """对话路径最多带多少条历史（设置页可调）。"""
+    return max(0, min(_setting_int("AGENT_CONTEXT_HISTORY_MESSAGES", 8), HARD_MAX_HISTORY_MESSAGES))
+
 
 def max_total_tokens() -> int:
     """单次运行的 Token 总预算。读 settings，允许在运行期被设置页改。"""

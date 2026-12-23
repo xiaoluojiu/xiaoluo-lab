@@ -23,6 +23,34 @@ export interface BrowserLlmConfig {
 const STORAGE_KEY = "xllab.llm";
 const EMPTY: BrowserLlmConfig = { base_url: "", model: "", api_key: "" };
 
+/**
+ * 把用户填写的 Base URL 归一成 OpenAI 兼容根地址（与后端
+ * `app/agent/llm.py:normalize_base_url` 保持同一套规则）。
+ *
+ * 为什么要在前端也做一次：
+ * 用户从厂商文档里复制的是 `https://api.deepseek.com/anthropic` 这类
+ * **Anthropic 协议入口**，后端虽然会在构造 Provider 时自动修正，但设置页输入框
+ * 与浏览器存储里仍留着错的值 —— 用户看到一个「测试成功、地址却还是错」的界面，
+ * 会以为没保存成功。这里先修正再落盘、再回填表单，界面与生效配置始终一致。
+ */
+export function normalizeBaseUrl(raw: string): string {
+  let text = (raw || "").trim();
+  if (!text) return "";
+  if (!text.includes("://")) {
+    const host = text.split("/")[0].toLowerCase();
+    const scheme = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)/.test(host) ? "http" : "https";
+    text = `${scheme}://${text}`;
+  }
+  text = text.replace(/\/+$/, "");
+  text = text.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
+  text = text.replace(/\/anthropic(\/v1)?$/i, "").replace(/\/+$/, "");
+  const rest = text.split("://")[1] ?? "";
+  const host = rest.split("/")[0].toLowerCase();
+  const path = rest.includes("/") ? rest.slice(rest.indexOf("/") + 1) : "";
+  if (host === "api.openai.com" && !path) return `${text}/v1`;
+  return text;
+}
+
 function decodeLegacyKey(raw: string): string {
   try {
     return decodeURIComponent(atob(raw));
@@ -88,7 +116,7 @@ export function llmMatchesBackend(
 /** 写入配置：只写 sessionStorage，避免 Key 长期驻留磁盘。 */
 export function writeBrowserLlm(config: BrowserLlmConfig): void {
   const payload = {
-    base_url: config.base_url.trim(),
+    base_url: normalizeBaseUrl(config.base_url),
     model: config.model.trim(),
     api_key: config.api_key,
   };

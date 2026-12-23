@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { readBrowserLlm, type BrowserLlmConfig } from "../../lib/browserLlm";
+import { normalizeBaseUrl, readBrowserLlm, type BrowserLlmConfig } from "../../lib/browserLlm";
 import { InfoHint } from "../../components/InfoHint";
 
 /**
@@ -68,14 +68,28 @@ export function AiServiceSection({
    * 页面始终显示「有尚未应用的改动」。现在由保存动作本身按返回结果清除。
    */
   async function runSave() {
+    // 先归一 Base URL（去掉 /anthropic、粘贴的 /chat/completions、末尾斜杠），
+    // 再同时写浏览器与后端 —— 否则界面会把用户填的错地址一直显示下去。
+    const normalized: BrowserLlmConfig = {
+      ...llm,
+      base_url: normalizeBaseUrl(llm.base_url),
+      model: llm.model.trim(),
+    };
+    setLlm(normalized);
     // 把表单当前值交给保存函数（而不是让它去 storage 里读旧值）。
-    if (await onSave(llm)) setDirty(false);
+    if (await onSave(normalized)) setDirty(false);
   }
 
   async function runTest() {
+    const normalized: BrowserLlmConfig = {
+      ...llm,
+      base_url: normalizeBaseUrl(llm.base_url),
+      model: llm.model.trim(),
+    };
+    setLlm(normalized);
     setTesting(true);
     setTestMessage("");
-    setTestMessage(await onTest(llm));
+    setTestMessage(await onTest(normalized));
     setTesting(false);
   }
 
@@ -123,12 +137,12 @@ export function AiServiceSection({
       <div className="settings-form-grid" style={{ marginTop: 18 }}>
         <label className="field">
           Base URL（OpenAI Compatible）
-          <input type="text" value={llm.base_url} placeholder="https://api.example.com/v1"
+          <input type="text" value={llm.base_url} placeholder="https://api.deepseek.com（不要填 /anthropic）"
             onChange={(e) => patch({ base_url: e.target.value })} />
         </label>
         <label className="field">
           模型名
-          <input type="text" value={llm.model} placeholder="例如 gpt-4o-mini / deepseek-chat"
+          <input type="text" value={llm.model} placeholder="例如 deepseek-flash / deepseek-chat"
             onChange={(e) => patch({ model: e.target.value })} />
         </label>
       </div>

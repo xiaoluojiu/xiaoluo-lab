@@ -17,6 +17,7 @@ from app.services.file_service import FileService
 from app.storage.service import StorageService, get_storage
 from app.workflow.runners import NODE_REQUIRED_CONFIG, build_default_runners
 from app.workflow.service import WorkflowService
+from app.workflow.store import WorkflowRunStore, WorkflowStore
 
 #: Agent 会话与运行的存储。进程级单例：SSE 通道需要跨请求复用同一份运行记录
 #: （确认后要从同一条流补发 completed），所以不能按请求新建。
@@ -26,6 +27,10 @@ WORKFLOW_SERVICE = WorkflowService(
     node_runners=build_default_runners(),
     # 必需的节点参数规格：只在 run() 前预检生效，create/update 仍允许保存未配置的草稿。
     required_config_keys=NODE_REQUIRED_CONFIG,
+    # 定义落库：服务重启后用户搭好的流程仍然存在（此前纯内存，重启即丢）。
+    store=WorkflowStore(),
+    # 运行历史落库：可查询、可追溯；重启时把遗留的 running 标记为中断。
+    run_store=WorkflowRunStore(),
 )
 
 

@@ -171,9 +171,7 @@ class DatasetService:
         # 缓存默认取进程级单例；测试可注入独立实例以避免相互影响。
         self.cache = cache if cache is not None else get_version_frame_cache()
 
-    # =========================================================
     # Dataset
-    # =========================================================
 
     def create(
         self,
@@ -285,9 +283,7 @@ class DatasetService:
 
         return dataset
 
-    # =========================================================
     # DatasetVersion
-    # =========================================================
 
     def latest_version(
         self,
@@ -392,9 +388,7 @@ class DatasetService:
 
         return staging.version_row, result
 
-    # ---------------------------------------------------------
     # 写路径内部工具
-    # ---------------------------------------------------------
 
     @contextmanager
     def stage_version(
@@ -783,9 +777,7 @@ class DatasetService:
         wanted = len({c for c in columns if c})
         return 0 < wanted < total * _COLUMN_PRUNE_RATIO
 
-    # ---------------------------------------------------------
     # 读路径：本地直通 / 懒加载
-    # ---------------------------------------------------------
 
     def version_local_path(
         self,
@@ -906,9 +898,7 @@ class DatasetService:
             },
         ) from exc
 
-    # =========================================================
     # Delete
-    # =========================================================
 
     def delete(
         self,

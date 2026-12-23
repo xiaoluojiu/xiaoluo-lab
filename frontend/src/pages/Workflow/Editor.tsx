@@ -22,7 +22,7 @@ import { WorkflowRunPanel } from "../../features/workflow/WorkflowRunPanel";
 import { WorkflowStudio, nodeSummary } from "../../features/workflow/WorkflowStudio";
 import { applyTemplate, generateSuggestedWorkflow, WORKFLOW_TEMPLATES } from "../../features/workflow/WorkflowCanvas";
 import { extractRunErrors, runPreflight } from "../../features/workflow/configView";
-import { metricsFromOutputs, workflowStages } from "../../features/workflow/nodeStatus";
+import { metricsFromOutputs, workflowStages, formatRunDuration, formatRunTime, statusLabel } from "../../features/workflow/nodeStatus";
 import {
   clearDraft,
   formatSavedAt,
@@ -35,13 +35,17 @@ import {
   cancelWorkflowRun,
   createWorkflow,
   getWorkflow,
+  getWorkflowRun,
+  listWorkflowRuns,
   listWorkflows,
   runWorkflow,
   updateWorkflow,
+  waitForWorkflowRun,
+  workflowRunErrors,
   WORKFLOW_RUN_ESTIMATE,
 } from "../../api/workflow";
 import type { SchemaColumn } from "../../types/dataset";
-import type { WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowSummary } from "../../types/workflow";
+import type { WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowRunSummary, WorkflowSummary } from "../../types/workflow";
 import { TaskProgress } from "../../components/TaskProgress";
 // 沉浸页用自足样式，不复用 workflow.css（那张表里藏了会把三栏压成手机版的媒体查询）。
 import "./workflow-editor.css";
@@ -49,7 +53,7 @@ import "./workflow-editor.css";
 /** :id 为 "new" 时表示还未落库的草稿。 */
 const NEW_WORKFLOW = "new";
 
-type DrawerTab = "execution" | "health";
+type DrawerTab = "execution" | "health" | "history";
 
 export default function WorkflowEditorPage() {
   const { id: routeId = NEW_WORKFLOW } = useParams();
@@ -73,6 +77,8 @@ export default function WorkflowEditorPage() {
   const [runStatus, setRunStatus] = useState<"idle" | "running" | "success" | "error">("idle");
   const [runError, setRunError] = useState<string | null>(null);
   const [runErrors, setRunErrors] = useState<import("../../features/workflow/configView").RunErrorItem[]>([]);
+  const [runHistory, setRunHistory] = useState<WorkflowRunSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [list, setList] = useState<WorkflowSummary[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -83,9 +89,7 @@ export default function WorkflowEditorPage() {
 
   const { nodes, edges, commit, reset } = history;
 
-  /* ---------------------------------------------------------------- */
   /* 加载                                                              */
-  /* ---------------------------------------------------------------- */
 
   const loadWorkflow = useCallback(
     async (target: string) => {
@@ -135,9 +139,44 @@ export default function WorkflowEditorPage() {
       .catch(() => setList([]));
   }, []);
 
-  /* ---------------------------------------------------------------- */
+  /* 运行历史：从持久化接口读取，点击可回放某次运行                     */
+
+  async function refreshHistory(id: number | null) {
+    if (id == null) {
+      setRunHistory([]);
+      return;
+    }
+    setHistoryLoading(true);
+    try {
+      setRunHistory(await listWorkflowRuns(id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "加载运行历史失败");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    // 切换流程先清空，避免短暂显示上一个流程的历史
+    setRunHistory([]);
+    void refreshHistory(savedId);
+  }, [savedId]);
+
+  async function openHistoryRun(runId: string) {
+    try {
+      const detail = await getWorkflowRun(runId);
+      setRun(detail);
+      setSelectedNodeId(null);
+      // 历史不是刚刚发生的任务：不弹进度条，状态与失败原因看执行面板与日志。
+      setRunStatus("idle");
+      setRunError(null);
+      setDrawer("execution");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "读取运行详情失败");
+    }
+  }
+
   /* 数据集选项：data.load 节点的 dataset_id 下拉候选                   */
-  /* ---------------------------------------------------------------- */
 
   useEffect(() => {
     let cancelled = false;
@@ -159,9 +198,7 @@ export default function WorkflowEditorPage() {
     };
   }, []);
 
-  /* ---------------------------------------------------------------- */
   /* 草稿自动保存：只在有内容时落盘，避免空画布覆盖掉已保存的版本      */
-  /* ---------------------------------------------------------------- */
 
   const draftScope = routeId === NEW_WORKFLOW ? "new" : `wf:${routeId}`;
   const draftPayload = useMemo(() => ({ name, nodes, edges }), [name, nodes, edges]);
@@ -206,9 +243,7 @@ export default function WorkflowEditorPage() {
   }, [loaded, savedSignature, signature]);
   const hasUnsaved = savedId == null || savedSignature !== signature;
 
-  /* ---------------------------------------------------------------- */
   /* 数据集 schema：取第一个 data.load 节点上挂的数据集字段            */
-  /* ---------------------------------------------------------------- */
 
   const loadNodeDatasetId = useMemo(() => {
     const node = nodes.find((item) => item.type === "data.load" || item.type === "dataset.read");
@@ -237,9 +272,7 @@ export default function WorkflowEditorPage() {
     };
   }, [loadNodeDatasetId]);
 
-  /* ---------------------------------------------------------------- */
   /* 画布回调                                                          */
-  /* ---------------------------------------------------------------- */
 
   const onCanvasChange = useCallback(
     (nextNodes: WorkflowNode[], nextEdges: WorkflowEdge[], coalesceKey?: string) => {
@@ -296,9 +329,7 @@ export default function WorkflowEditorPage() {
     setQuickDatasetId([]);
   }
 
-  /* ---------------------------------------------------------------- */
   /* 保存 / 运行                                                       */
-  /* ---------------------------------------------------------------- */
 
   async function save(): Promise<number | null> {
     if (!name.trim()) {
@@ -350,10 +381,29 @@ export default function WorkflowEditorPage() {
     setRunError(null);
     setRunStatus("running");
     try {
-      const nextRun = await runWorkflow(targetId);
-      setRun(nextRun);
+      // 提交即返回 run_id：执行抽屉立刻可用（可取消），随后轮询到终态。
+      const started = await runWorkflow(targetId);
+      setRun(started);
       setDrawer("execution");
-      setRunStatus("success");
+      const finished = await waitForWorkflowRun(started, { onUpdate: setRun });
+      setRun(finished);
+      if (finished.status === "success") {
+        setRunStatus("success");
+      } else if (finished.status === "cancelled") {
+        setRunStatus("idle");
+      } else if (finished.status === "running") {
+        // 轮询超时 / 后端重启导致句柄丢失：不要伪装成执行失败
+        setRunStatus("idle");
+        setError("运行状态已失联（服务可能重启），请刷新后重试");
+      } else {
+        const messages = workflowRunErrors(finished);
+        const fallback = finished.error || "工作流运行失败";
+        setRunStatus("error");
+        setRunError(messages.join("；") || fallback);
+        setRunErrors(
+          messages.length > 0 ? messages.map((message) => ({ message })) : [{ message: fallback }],
+        );
+      }
     } catch (e) {
       const errors = extractRunErrors(e);
       setRunStatus("error");
@@ -362,6 +412,8 @@ export default function WorkflowEditorPage() {
       setDrawer("execution");
     } finally {
       setBusy(false);
+      // 成功/失败/取消都会在数据库留一条历史，结束后立即刷新抽屉
+      void refreshHistory(targetId);
     }
   }
 
@@ -375,9 +427,7 @@ export default function WorkflowEditorPage() {
     }
   }
 
-  /* ---------------------------------------------------------------- */
   /* 快捷键：Cmd/Ctrl+S 保存，Cmd/Ctrl+Z 撤销，Shift+Cmd/Ctrl+Z 重做    */
-  /* ---------------------------------------------------------------- */
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -406,9 +456,7 @@ export default function WorkflowEditorPage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  /* ---------------------------------------------------------------- */
   /* 派生信息                                                          */
-  /* ---------------------------------------------------------------- */
 
   const nodeStates = run?.result?.node_states ?? {};
   // 节点 / 连线上的「多少行 × 多少列」标注：直接从运行产物派生，不落 state，
@@ -625,6 +673,16 @@ export default function WorkflowEditorPage() {
               >
                 流程检查
               </button>
+              <button
+                className={drawer === "history" ? "active" : ""}
+                type="button"
+                onClick={() => {
+                  setDrawer("history");
+                  void refreshHistory(savedId);
+                }}
+              >
+                历史 {runHistory.length ? `· ${runHistory.length}` : ""}
+              </button>
             </div>
             <button type="button" className="wf-editor-icon-btn" onClick={() => setDrawer(null)} aria-label="关闭">
               <Icon name="trash" size={15} />
@@ -647,7 +705,7 @@ export default function WorkflowEditorPage() {
             )}
             {drawer === "execution" ? (
               <WorkflowRunPanel run={run} onCancel={() => void cancelRun()} onSelectNode={setSelectedNodeId} />
-            ) : (
+            ) : drawer === "health" ? (
               <WorkflowHealthPanel
                 nodes={nodes}
                 edges={edges}
@@ -655,6 +713,36 @@ export default function WorkflowEditorPage() {
                 run={run}
                 onSelectNode={setSelectedNodeId}
               />
+            ) : (
+              <div className="wf-editor-history">
+                {historyLoading ? (
+                  <p className="wf-editor-history-empty">正在加载运行历史…</p>
+                ) : runHistory.length === 0 ? (
+                  <p className="wf-editor-history-empty">
+                    {savedId == null ? "保存工作流后可查看运行历史。" : "还没有运行记录。"}
+                  </p>
+                ) : (
+                  <div className="wf-editor-history-list">
+                    {runHistory.map((item) => (
+                      <button
+                        key={item.run_id}
+                        type="button"
+                        className="wf-editor-history-row"
+                        title={item.error || item.run_id}
+                        onClick={() => void openHistoryRun(item.run_id)}
+                      >
+                        <span className="wf-editor-history-line">
+                          <span className={`wf-editor-history-dot ${item.status}`} />
+                          <strong>{statusLabel(item.status)}</strong>
+                          <span className="wf-editor-history-meta">{formatRunTime(item.started_at)}</span>
+                          <span className="wf-editor-history-meta">{formatRunDuration(item.duration_ms)}</span>
+                        </span>
+                        <span className="wf-editor-history-tail">{item.error || item.run_id}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </aside>

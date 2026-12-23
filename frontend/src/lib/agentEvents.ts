@@ -34,6 +34,9 @@ const PLANNING_PROGRESS: Record<string, number> = {
   tools_retrieved: 15,
   local_direct: 25,
   plan_ready: 25,
+  // 计划 IR：待确认 / 已确认。两者都不是终态，进度只前进到「计划已就绪」。
+  plan_awaiting_approval: 25,
+  plan_approved: 28,
   remote_escalated: 30,
   dynamic_stop: 90,
 };
@@ -74,7 +77,7 @@ export function agentStageIndex(stage: string): number {
   ) {
     return 2;
   }
-  if (/执行计划|准备上下文|检索工具/.test(text)) return 1;
+  if (/执行计划|准备上下文|检索工具|计划待确认|计划已确认/.test(text)) return 1;
   return 0;
 }
 

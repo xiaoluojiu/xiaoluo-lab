@@ -28,11 +28,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent.channels import CHANNELS, EMPTY, RunChannel, is_terminal_event, sse_frame, wait_deadline
-from app.agent.engine import MAX_LLM_CALLS, MAX_STEPS
-from app.agent.intents import is_abandonment
+from app.agent.channels import (
+    CHANNELS,
+    EMPTY,
+    RunChannel,
+    is_terminal_event,
+    sse_frame,
+    wait_deadline,
+)
+from app.agent.intents import is_abandonment, route
+from app.agent.ir import StepStatus
+from app.agent.limits import max_llm_calls, max_steps
 from app.agent.models import AgentRun, EventType, RunStatus
+from app.agent.planner import build_plan, plan_from_dict
 from app.agent.store import AgentStore
+from app.agent.validator import has_blocking_issue, validate_plan
 from app.api.deps import build_agent_engine, get_agent_store
 from app.schemas.common import ApiResponse
 from app.tools.builtin import TOOL_REGISTRY
@@ -48,9 +58,7 @@ router = APIRouter(prefix="/agent", tags=["agent"])
 SSE_WAIT_SECONDS = 900.0
 
 
-# ----------------------------------------------------------------------
 # 请求体
-# ----------------------------------------------------------------------
 class SessionCreate(BaseModel):
     user_id: str = "anonymous"
     title: str = "新会话"
@@ -69,15 +77,27 @@ class MessageRequest(BaseModel):
     content: str
     stream: bool = True
     dataset_ids: list[int] = Field(default_factory=list)
+    #: 计划审批模式：auto（跟随服务端配置）/ review（先给可编辑任务表）/ execute（直接执行）。
+    plan_mode: str = "auto"
+
+
+class PlanPreviewRequest(BaseModel):
+    content: str
+    dataset_ids: list[int] = Field(default_factory=list)
+
+
+class PlanUpdateRequest(BaseModel):
+    """前端任务表回传。每步只需 id / tool / title / enabled。"""
+
+    steps: list[dict] = Field(default_factory=list)
+    approved: bool = True
 
 
 class ClarifyRequest(BaseModel):
     answer: str
 
 
-# ----------------------------------------------------------------------
 # 会话
-# ----------------------------------------------------------------------
 @router.post("/sessions", response_model=ApiResponse[dict])
 def create_session(body: SessionCreate, store: AgentStore = Depends(get_agent_store)) -> ApiResponse[dict]:
     session = store.create_session(user_id=body.user_id, title=body.title, dataset_ids=body.dataset_ids)
@@ -155,14 +175,133 @@ def patch_session_context(
     return ApiResponse[dict](data=session.to_dict())
 
 
-# ----------------------------------------------------------------------
 # 运行
-# ----------------------------------------------------------------------
 @router.get("/runs/{run_id}", response_model=ApiResponse[dict])
 def get_run(run_id: str, store: AgentStore = Depends(get_agent_store)) -> ApiResponse[dict]:
     run = store.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="运行不存在")
+    return ApiResponse[dict](data=run.to_dict())
+
+
+# 计划 IR：预览 / 编辑后执行
+def _tool_map() -> dict[str, Any]:
+    """``{name: Tool}``：计划构建与校验需要真实工具对象。"""
+    mapping: dict[str, Any] = {}
+    for name in TOOL_REGISTRY.names():
+        try:
+            mapping[name] = TOOL_REGISTRY.get(name)
+        except Exception:  # noqa: BLE001 - 单个工具异常不影响其它工具
+            continue
+    return mapping
+
+
+@router.post("/plan", response_model=ApiResponse[dict])
+def preview_plan(body: PlanPreviewRequest) -> ApiResponse[dict]:
+    """把一句自然语言变成**可编辑的任务表**，不创建运行、不调用任何模型。
+
+    这是「人机确认闭环」的入口：前端先拿到计划、允许用户改步骤，
+    再决定是否按此计划发起运行。
+    """
+    content = (body.content or "").strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="内容不能为空")
+    route_result = route(content)
+    tool_map = _tool_map()
+    plan = build_plan(content, route_result, tools=tool_map)
+    issues = validate_plan(
+        plan, tools=tool_map, has_dataset=bool(body.dataset_ids), step_limit=max_steps()
+    )
+    plan.issues = issues
+    return ApiResponse[dict](
+        data={
+            "mode": "chat" if route_result.is_chat else "agent",
+            "route": {
+                "intent": str(route_result.intent),
+                "score": route_result.score,
+                "reason": route_result.reason,
+                "secondary": [str(i) for i in route_result.secondary],
+            },
+            "plan": plan.to_dict(),
+            "issues": issues,
+        }
+    )
+
+
+@router.post("/runs/{run_id}/plan", response_model=ApiResponse[dict])
+async def update_run_plan(
+    run_id: str,
+    body: PlanUpdateRequest,
+    store: AgentStore = Depends(get_agent_store),
+) -> ApiResponse[dict]:
+    """按用户编辑后的任务表恢复执行。
+
+    只允许在「计划待确认」状态下调用：此时一行工具都还没执行过，
+    改步骤不会造成「改了但已经跑了一半」的歧义。
+    """
+    run = store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="运行不存在")
+    pending = run.pending_confirmation
+    if run.status is not RunStatus.WAITING_CONFIRMATION or pending is None or pending.tool != "__plan__":
+        raise HTTPException(status_code=409, detail="当前运行不在计划确认状态")
+    if not body.steps:
+        raise HTTPException(status_code=400, detail="计划至少需要一个步骤")
+    if not body.approved:
+        # 明确不批准：按取消处理，绝不在未批准的情况下执行计划。
+        _finalize_cancelled(run, store)
+        return ApiResponse[dict](data=run.to_dict())
+
+    current = dict(run.plan or {})
+    normalized: list[dict] = []
+    for index, item in enumerate(body.steps):
+        if not isinstance(item, dict):
+            continue
+        step = dict(item)
+        step.setdefault("id", f"s{index + 1}")
+        # 计划确认阶段尚未执行，状态统一回到 pending，避免前端残留状态污染执行
+        step["status"] = StepStatus.PENDING.value
+        normalized.append(step)
+    if not normalized:
+        raise HTTPException(status_code=400, detail="计划里没有有效步骤")
+
+    current.update(
+        {
+            "steps": normalized,
+            "awaiting_approval": False,
+            "approved": bool(body.approved),
+            "strategy": "edited",
+            "version": int(current.get("version") or 1) + 1,
+        }
+    )
+    tool_map = _tool_map()
+    session = store.get_session(run.session_id)
+    has_dataset = bool(getattr(session, "dataset_ids", None))
+    plan = plan_from_dict(current, tools=tool_map)
+    if plan is None:
+        raise HTTPException(status_code=400, detail="计划结构不合法")
+    issues = validate_plan(plan, tools=tool_map, has_dataset=has_dataset, step_limit=max_steps())
+    plan.issues = issues
+    if has_blocking_issue(issues):
+        raise HTTPException(status_code=400, detail={"message": "计划校验未通过", "issues": issues})
+
+    run.plan = plan.to_dict()
+    run.pending_confirmation = None
+    run.resume_step = 0
+    run.status = RunStatus.RUNNING
+    store.add_event(
+        run,
+        EventType.PLANNING,
+        {
+            "stage": "plan_approved",
+            "goal": plan.goal,
+            "steps": len(plan.active_steps()),
+            "tools": [s.tool for s in plan.active_steps()],
+            "plan": run.plan,
+        },
+    )
+    store.update_run(run)
+    _resume(run_id, store)
     return ApiResponse[dict](data=run.to_dict())
 
 
@@ -181,6 +320,18 @@ async def confirm_run(run_id: str, store: AgentStore = Depends(get_agent_store))
         return ApiResponse[dict](data=run.to_dict())
 
     pending = run.pending_confirmation
+    # 计划审批与工具授权是两种确认：前者批准的是「整份计划」，不消耗一次性凭据。
+    if pending.tool == "__plan__":
+        plan = dict(run.plan or {})
+        plan["approved"] = True
+        plan["awaiting_approval"] = False
+        run.plan = plan
+        run.pending_confirmation = None
+        run.status = RunStatus.RUNNING
+        store.update_run(run)
+        _resume(run_id, store)
+        return ApiResponse[dict](data=run.to_dict())
+
     run.authorized_key = f"{pending.step_index}:{pending.tool}"
     run.pending_confirmation = None
     run.status = RunStatus.RUNNING
@@ -202,9 +353,18 @@ def deny_run(run_id: str, store: AgentStore = Depends(get_agent_store)) -> ApiRe
     index = run.pending_confirmation.step_index
     run.pending_confirmation = None
     run.authorized_key = None
+    if isinstance(run.plan, dict):
+        run.plan = {**run.plan, "awaiting_approval": False}
     run.status = RunStatus.COMPLETED
-    run.final_answer = f"已拒绝「{tool}」的授权，该步骤未执行。"
+    run.final_answer = (
+        "已取消这份执行计划，未调用任何工具，数据没有改动。"
+        if tool == "__plan__"
+        else f"已拒绝「{tool}」的授权，该步骤未执行。"
+    )
     run.finished_at = time.time()
+    # 答复必须进会话历史：否则刷新/切页面后，对话里只剩下用户的提问，
+    # 看不到「已拒绝」这一轮发生了什么（与助手正常答复同一口径）。
+    store.append_history(run.session_id, "assistant", run.final_answer)
     store.add_event(
         run,
         EventType.COMPLETED,
@@ -250,8 +410,11 @@ def _finalize_cancelled(run: AgentRun, store: AgentStore) -> None:
     唯一能把最终话术送进聊天区的出口；直接只改状态不改事件，前端会有状态无文案。
     """
     if run.pending_confirmation is not None:
-        what = f"「{run.pending_confirmation.tool}」"
-        run.final_answer = f"已停止本次运行，{what}未执行，数据未做任何改动。"
+        if run.pending_confirmation.tool == "__plan__":
+            run.final_answer = "已停止本次运行，执行计划未生效，数据未做任何改动。"
+        else:
+            what = f"「{run.pending_confirmation.tool}」"
+            run.final_answer = f"已停止本次运行，{what}未执行，数据未做任何改动。"
     elif run.pending_clarification is not None:
         tool = run.pending_clarification.tool or "当前步骤"
         run.final_answer = f"已停止本次运行，未继续执行「{tool}」。"
@@ -261,9 +424,14 @@ def _finalize_cancelled(run: AgentRun, store: AgentStore) -> None:
     run.pending_confirmation = None
     run.pending_clarification = None
     run.authorized_key = None
+    # 计划审批被取消：把「待确认」标记撤掉，否则刷新后任务表还显示可编辑、可执行
+    if isinstance(run.plan, dict):
+        run.plan = {**run.plan, "awaiting_approval": False}
     run.cancel_requested = True
     run.status = RunStatus.COMPLETED
     run.finished_at = time.time()
+    # 同 deny：停止说明也要进会话历史，刷新后仍可追溯这次为什么没继续。
+    store.append_history(run.session_id, "assistant", run.final_answer)
     store.add_event(
         run,
         EventType.COMPLETED,
@@ -329,9 +497,7 @@ def get_trace(run_id: str, format: str = "md", store: AgentStore = Depends(get_a
     return PlainTextResponse(_trace_markdown(run), media_type="text/markdown; charset=utf-8")
 
 
-# ----------------------------------------------------------------------
 # 元信息
-# ----------------------------------------------------------------------
 @router.get("/tools", response_model=ApiResponse[list])
 def list_tools() -> ApiResponse[list]:
     return ApiResponse[list](data=TOOL_REGISTRY.list())
@@ -357,9 +523,9 @@ def capabilities() -> ApiResponse[dict]:
                 "history_messages": settings.AGENT_CONTEXT_HISTORY_MESSAGES,
                 # 新架构不缓存 DataFrame：每个工具只读自己需要的列
                 "dataset_cache": {"enabled": False, "max_items": 0},
-                "max_steps": MAX_STEPS,
+                "max_steps": max_steps(),
                 "llm_budget": {
-                    "max_calls": MAX_LLM_CALLS,
+                    "max_calls": max_llm_calls(),
                     "max_input_tokens": settings.AGENT_LLM_MAX_INPUT_TOKENS,
                     "max_output_tokens": settings.AGENT_LLM_MAX_OUTPUT_TOKENS,
                     "max_total_tokens": settings.AGENT_LLM_MAX_TOTAL_TOKENS,
@@ -368,12 +534,21 @@ def capabilities() -> ApiResponse[dict]:
                 # 没有 plan cache，也没有重规划。如实回填，避免前端显示假开关。
                 "agent_policy": {
                     "allow_model_fallback": True,
-                    "enable_tool_retrieval": False,
-                    "tool_retrieval_top_k": 0,
-                    "tool_retrieval_min_score": 0.0,
+                    # 工具召回真实生效（app/agent/tool_knowledge.py）：只影响计划里
+                    # 标注的「参考工具」与校验提示，不额外调用模型。
+                    "enable_tool_retrieval": bool(settings.AGENT_ENABLE_TOOL_RETRIEVAL),
+                    "tool_retrieval_top_k": 8,
+                    "tool_retrieval_min_score": 2.0,
                     "enable_result_compression": True,
                     "enable_plan_cache": False,
                     "plan_cache_max_items": 0,
+                    # 计划 IR：可编辑任务表 + 独立校验器 + 计划审批闭环
+                    "plan_ir": {
+                        "enabled": True,
+                        "editable": True,
+                        "review_required": bool(settings.AGENT_PLAN_REVIEW),
+                        "validator": True,
+                    },
                 },
             },
             "llm": settings.llm_model_summary(),
@@ -382,9 +557,7 @@ def capabilities() -> ApiResponse[dict]:
     )
 
 
-# ----------------------------------------------------------------------
 # 发消息（SSE）
-# ----------------------------------------------------------------------
 def _pending_run(store: AgentStore, session: Any) -> AgentRun | None:
     """会话里还挂着的那条运行（等待确认 / 等待补充信息）。"""
     for run_id in reversed(list(getattr(session, "run_ids", ()) or ())):
@@ -440,7 +613,9 @@ async def send_message(
     if pending is not None:
         _finalize_cancelled(pending, store)
 
-    run = store.create_run(session_id, content, dataset_ids=session.dataset_ids)
+    run = store.create_run(
+        session_id, content, dataset_ids=session.dataset_ids, plan_mode=body.plan_mode
+    )
 
     if abandoned:
         # 用户说的是「算了 / 不用了」，不是新指令。系统此前会把它当成新诉求

@@ -47,6 +47,20 @@ export function isTerminal(status?: string): boolean {
   return status === "success" || status === "failed" || status === "cancelled" || status === "skipped";
 }
 
+/** 运行历史里的 Unix 秒 → 本地时间文案。 */
+export function formatRunTime(timestamp: number | null): string {
+  if (!timestamp) return "—";
+  return new Date(timestamp * 1000).toLocaleString("zh-CN", { hour12: false });
+}
+
+/** 毫秒耗时 → 可读文案（历史列表与详情共用同一口径）。 */
+export function formatRunDuration(ms: number | null): string {
+  if (ms == null) return "—";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+
 /**
  * 节点完整状态 = 运行状态 + 配置完整度。
  *
@@ -67,9 +81,7 @@ export function nodeDisplay(status: string | undefined, needsConfig: boolean): N
   return { tone: statusTone(status), label: statusLabel(status), needsConfig };
 }
 
-/* ------------------------------------------------------------------ */
 /* 运行阶段骨架（供通用 <TaskProgress> 复用）                          */
-/* ------------------------------------------------------------------ */
 
 /**
  * 从节点顺序派生「这次运行会经历哪些阶段」。

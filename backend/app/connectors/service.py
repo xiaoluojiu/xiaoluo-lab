@@ -87,18 +87,14 @@ class ConnectorService:
         self.dataset_service = dataset_service
         self.cipher = cipher or get_cipher()
 
-    # =========================================================
     # 目录 / 配置
-    # =========================================================
 
     @staticmethod
     def catalog() -> list[dict]:
         """可用数据库类型清单（含驱动是否就绪）。"""
         return dialect_catalog()
 
-    # =========================================================
     # CRUD
-    # =========================================================
 
     def create(self, payload: ConnectorCreate) -> DbConnector:
         spec = get_dialect(payload.dialect)
@@ -197,9 +193,7 @@ class ConnectorService:
         self.db.delete(record)
         self.db.commit()
 
-    # =========================================================
     # 连接
-    # =========================================================
 
     def resolve_spec(self, record: DbConnector) -> DialectSpec:
         return get_dialect(record.dialect)
@@ -345,9 +339,7 @@ class ConnectorService:
 
         return text
 
-    # =========================================================
     # 内省
-    # =========================================================
 
     def list_tables(self, connector_id: int, schema: str | None = None) -> dict[str, Any]:
         record = self.get(connector_id)
@@ -415,9 +407,7 @@ class ConnectorService:
         finally:
             close_engine(engine)
 
-    # =========================================================
     # 导入为数据集
-    # =========================================================
 
     def import_table(
         self,
@@ -494,9 +484,7 @@ class ConnectorService:
             warnings=result.warnings,
         )
 
-    # =========================================================
     # 出参
-    # =========================================================
 
     @staticmethod
     def to_response(record: DbConnector) -> ConnectorResponse:
@@ -525,9 +513,7 @@ class ConnectorService:
         """给日志/事件流用的口令占位（永不返回明文）。"""
         return mask_secret(record.password_enc)
 
-    # =========================================================
     # 内部
-    # =========================================================
 
     def _name_taken(self, name: str) -> bool:
         stmt = select(DbConnector.id).where(DbConnector.name == name).limit(1)

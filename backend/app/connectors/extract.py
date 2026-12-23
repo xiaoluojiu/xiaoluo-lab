@@ -61,9 +61,7 @@ class ConnectorExtractError(DataEngineException):
     default_message = "数据库抽取失败"
 
 
-# ---------------------------------------------------------
 # 结果对象
-# ---------------------------------------------------------
 
 
 @dataclass
@@ -102,9 +100,7 @@ class ExtractResult:
         }
 
 
-# ---------------------------------------------------------
 # 连接
-# ---------------------------------------------------------
 
 
 def open_engine(url: str, spec: DialectSpec, *, pooled: bool = False) -> Engine:
@@ -157,9 +153,7 @@ def close_engine(engine: Engine | None) -> None:
         logger.warning("释放数据库引擎失败（已忽略）")
 
 
-# ---------------------------------------------------------
 # SQL 构造（标识符一律经方言校验）
-# ---------------------------------------------------------
 
 
 def _validate_where(where: str | None) -> str:
@@ -224,9 +218,7 @@ def build_select(
     return sql
 
 
-# ---------------------------------------------------------
 # 批次迭代
-# ---------------------------------------------------------
 
 
 def _rows_to_frame(rows: list[Any], columns: list[str], schema: pl.Schema | None) -> pl.DataFrame:
@@ -383,9 +375,7 @@ def iter_batches(
             return
 
 
-# ---------------------------------------------------------
 # 抽取 → Parquet
-# ---------------------------------------------------------
 
 
 def extract_table_to_parquet(
@@ -493,9 +483,7 @@ def extract_table_to_parquet(
     )
 
 
-# ---------------------------------------------------------
 # 轻量查询（试连 / 列表 / 列结构 / 预览）
-# ---------------------------------------------------------
 
 
 def list_schemas(engine: Engine, spec: DialectSpec) -> list[str]:

@@ -123,9 +123,7 @@ export function useEditHistory(initial: EditorSnapshot) {
   };
 }
 
-/* ------------------------------------------------------------------ */
 /* 草稿自动保存                                                        */
-/* ------------------------------------------------------------------ */
 
 const DRAFT_PREFIX = "xiaoluo.workflow.draft.";
 

@@ -24,3 +24,20 @@
 .workflow-panel-collapse{flex:0 0 auto}
 /* 运行阶段反馈（通用 <TaskProgress>）：夹在头部与建议条之间，留出上下呼吸位 */
 .workflow-run-task{margin:0 0 12px}
+
+/* 运行历史：来自持久化接口，点击任意一条可回看该次运行的状态与节点日志 */
+.workflow-history{min-height:60px}
+.workflow-history-empty{margin:0;padding:18px 4px;color:var(--muted);font-size:11px}
+.workflow-history-list{display:flex;flex-direction:column;gap:6px}
+.workflow-history-row{display:grid;grid-template-columns:10px 64px 154px 76px minmax(0,1fr);align-items:center;gap:10px;width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);text-align:left;font-size:11px;cursor:pointer}
+.workflow-history-row:hover{border-color:var(--primary);background:var(--surface-muted)}
+.workflow-history-row strong{font-size:11px;font-weight:650}
+.workflow-history-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8}
+.workflow-history-dot.success{background:var(--success)}
+.workflow-history-dot.failed{background:var(--danger)}
+.workflow-history-dot.running{background:var(--primary)}
+.workflow-history-tail{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:10px ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (max-width: 720px){
+  .workflow-history-row{grid-template-columns:10px 56px minmax(0,1fr) 64px}
+  .workflow-history-tail{display:none}
+}

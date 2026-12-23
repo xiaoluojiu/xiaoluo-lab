@@ -65,9 +65,7 @@ class LearningService:
     def __init__(self, db: Session | None = None) -> None:
         self.db = db
 
-    # ------------------------------------------------------------------
     # 目录
-    # ------------------------------------------------------------------
 
     def list_tracks(self) -> list[dict[str, Any]]:
         return [dict(t) for t in TRACKS]
@@ -115,9 +113,7 @@ class LearningService:
             }
         return data
 
-    # ------------------------------------------------------------------
     # 检查 / 提交
-    # ------------------------------------------------------------------
 
     def check(
         self,
@@ -209,9 +205,7 @@ class LearningService:
             self.db.commit()
         return {"reset": True, "key": key}
 
-    # ------------------------------------------------------------------
     # 概览统计
-    # ------------------------------------------------------------------
 
     def overview(self, learner_id: str) -> dict[str, Any]:
         """学习总览：完成度、各主线进度、最近活动。"""
@@ -275,9 +269,7 @@ class LearningService:
             "recent": self._recent_activity(learner_id, limit=6, best_scores=best_scores),
         }
 
-    # ------------------------------------------------------------------
     # 自建学习卡片（与内置实验目录解耦，不做客观判分）
-    # ------------------------------------------------------------------
 
     def list_custom_cards(self, learner_id: str) -> list[dict[str, Any]]:
         if self.db is None:
@@ -366,9 +358,7 @@ class LearningService:
         self.db.commit()
         return {"deleted": True, "card_id": card_id}
 
-    # ------------------------------------------------------------------
     # 内部
-    # ------------------------------------------------------------------
 
     def _get_custom_card(self, learner_id: str, card_id: int) -> LearningCustomCard:
         if self.db is None:

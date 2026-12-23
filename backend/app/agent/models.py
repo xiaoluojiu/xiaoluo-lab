@@ -383,6 +383,9 @@ class AgentRun:
     authorized_key: str | None = None
     # 用户补充的答案（clarify 提交后写入，恢复时注入工具参数）
     clarification_answers: dict[str, Any] = field(default_factory=dict)
+    #: 计划审批模式：``auto``（跟随运行时配置）/ ``review``（执行前必须确认计划）/
+    #: ``execute``（直接执行）。计划 IR 与审批闭环的入口，缺省不改变原有行为。
+    plan_mode: str = "auto"
 
     @property
     def tool_call_count(self) -> int:
@@ -421,6 +424,7 @@ class AgentRun:
             "resume_step": self.resume_step,
             "authorized_key": self.authorized_key,
             "clarification_answers": self.clarification_answers,
+            "plan_mode": self.plan_mode,
         }
 
 

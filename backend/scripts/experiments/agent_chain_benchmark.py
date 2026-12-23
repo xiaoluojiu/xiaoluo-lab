@@ -83,9 +83,7 @@ SECTION = "=" * 78
 MAX_AUTO_CONFIRMS = 3
 
 
-# ============================================================
 # 任务集：覆盖 AI 全链条的 6 个固定任务
-# ============================================================
 # expect 中的 "a|b" 表示二者之一命中即算该环节被覆盖
 TASKS: list[dict[str, Any]] = [
     {
@@ -133,9 +131,7 @@ TASKS: list[dict[str, Any]] = [
 ]
 
 
-# ============================================================
 # 配置组（对照 + 消融）
-# ============================================================
 CONFIGS: dict[str, dict[str, Any]] = {
     "full": {},
     "rule": {"__no_llm__": True},
@@ -144,9 +140,7 @@ CONFIGS: dict[str, dict[str, Any]] = {
     "no_narration": {"AGENT_REPORT_NARRATION": False},
 }
 
-# ---------------------------------------------------------------------------
 # 语义正确性检查（比「有没有调工具」更硬的指标）
-# ---------------------------------------------------------------------------
 # coverage 只回答「环节有没有走到」，无法回答「做对了没有」。最典型的反例：
 # 用户说「预测 amount」，规则规划器推断不出目标列 -> 判为聚类 -> 链路照样跑完、coverage 100%，
 # 但结果根本不是用户要的东西。下面这些检查只对**有明确事实断言**的任务生效，
@@ -168,9 +162,7 @@ CONFIG_LABEL = {
 }
 
 
-# ============================================================
 # 环境
-# ============================================================
 def setup_env(tmp_root: Path) -> dict[str, Any]:
     """内存 SQLite + 临时存储，与 learning_cases.py 同一套隔离方式。"""
     engine_db = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -209,9 +201,7 @@ def build_llm(use_llm: bool) -> Any | None:
     return OpenAICompatibleProvider(settings.LLM_BASE_URL, settings.LLM_MODEL, settings.LLM_API_KEY)
 
 
-# ============================================================
 # 单次运行与指标采集
-# ============================================================
 def run_once(env: dict[str, Any], task: dict[str, Any], use_llm: bool, store: AgentStore) -> dict[str, Any]:
     dataset_ids = [env["dataset_ids"][name] for name in task["datasets"] if name in env["dataset_ids"]]
     runtime = AgentRuntime(
@@ -318,9 +308,7 @@ def run_once(env: dict[str, Any], task: dict[str, Any], use_llm: bool, store: Ag
     }
 
 
-# ============================================================
 # 汇总与输出
-# ============================================================
 def _mean(rows: list[dict[str, Any]], key: str) -> float:
     values = [float(r.get(key) or 0) for r in rows]
     return round(statistics.mean(values), 2) if values else 0.0
@@ -436,9 +424,7 @@ def render_markdown(summary: list[dict[str, Any]], rows: list[dict[str, Any]], s
     return "\n".join(lines)
 
 
-# ============================================================
 # 主入口
-# ============================================================
 def main() -> None:
     parser = argparse.ArgumentParser(description="AI 全链条基准实验（对照 + 消融）")
     parser.add_argument("--configs", nargs="*", default=None, help=f"配置组，可选：{list(CONFIGS)}")

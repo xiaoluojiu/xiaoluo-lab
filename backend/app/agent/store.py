@@ -33,7 +33,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from app.agent.limits import MAX_LLM_CALLS, max_total_tokens
+from app.agent.limits import max_llm_calls, max_total_tokens
 from app.agent.models import (
     AgentEvent,
     AgentRun,
@@ -231,19 +231,27 @@ class AgentStore:
             self.save()
 
     # ---- 运行 --------------------------------------------------------
-    def create_run(self, session_id: str, user_request: str, *, dataset_ids: list[int] | None = None) -> AgentRun:
+    def create_run(
+        self,
+        session_id: str,
+        user_request: str,
+        *,
+        dataset_ids: list[int] | None = None,
+        plan_mode: str = "auto",
+    ) -> AgentRun:
         with self._lock:
             run = AgentRun(
                 id=f"r-{uuid.uuid4().hex[:12]}",
                 session_id=session_id,
                 user_request=user_request,
                 status=RunStatus.PENDING,
+                plan_mode=str(plan_mode or "auto"),
                 # ★ 预算必须在建 run 时就写进去。用默认 TokenUsage() 的话
                 # max_llm_calls / max_total_tokens 恒为 0，前端 Token 面板会显示
                 # 「剩余 0 次 / 剩余 0 token」，而 /capabilities 明明写着上限 4 ——
                 # 两处自相矛盾，用户只会以为「额度已经用光了」。
                 token_usage=TokenUsage(
-                    max_llm_calls=MAX_LLM_CALLS,
+                    max_llm_calls=max_llm_calls(),
                     max_total_tokens=max_total_tokens(),
                 ),
             )
@@ -295,13 +303,34 @@ class AgentStore:
 # 也方便测试直接构造对象而不落盘。
 
 
+def _history_from_dict(items: list[Any]) -> list[dict[str, Any]]:
+    """反序列化会话历史。
+
+    ``charts`` 必须保留：会话历史是前端重建对话的**唯一数据源**，
+    丢弃它会让刷新/重启后历史消息里的图表全部消失（图明明已经画出来了）。
+    """
+    history: list[dict[str, Any]] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        entry: dict[str, Any] = {
+            "role": str(item.get("role") or ""),
+            "content": str(item.get("content") or ""),
+        }
+        charts = item.get("charts")
+        if isinstance(charts, list) and charts:
+            entry["charts"] = charts
+        history.append(entry)
+    return history
+
+
 def _session_from_dict(data: dict[str, Any]) -> AgentSession:
     return AgentSession(
         id=str(data["id"]),
         user_id=str(data.get("user_id") or "anonymous"),
         title=str(data.get("title") or "新会话"),
         dataset_ids=[int(i) for i in (data.get("dataset_ids") or []) if str(i).lstrip("-").isdigit()],
-        history=[{"role": str(m.get("role") or ""), "content": str(m.get("content") or "")} for m in (data.get("history") or [])],
+        history=_history_from_dict(data.get("history") or []),
         run_ids=[str(i) for i in (data.get("run_ids") or [])],
         created_at=float(data.get("created_at") or time.time()),
         archived=bool(data.get("archived")),
@@ -335,4 +364,5 @@ def _run_from_dict(data: dict[str, Any]) -> AgentRun:
         resume_step=int(data.get("resume_step") or 0),
         authorized_key=data.get("authorized_key"),
         clarification_answers=data.get("clarification_answers") or {},
+        plan_mode=str(data.get("plan_mode") or "auto"),
     )

@@ -28,9 +28,7 @@ import { WORKFLOW_RUN_ESTIMATE } from "../src/api/workflow.ts";
 /** 需求里给的例子：ML 训练的四个阶段。 */
 const ML_STAGES = ["数据加载", "特征工程", "模型训练", "评估"];
 
-// ---------------------------------------------------------------------------
 // 阶段归一与定位
-// ---------------------------------------------------------------------------
 
 test("stages 支持纯字符串写法：id 与 name 同名", () => {
   const stages = normalizeStages(ML_STAGES);
@@ -60,9 +58,7 @@ test("clampPercent 收敛到 0-100 的整数，NaN 归 0", () => {
   assert.equal(clampPercent(Number.NaN), 0);
 });
 
-// ---------------------------------------------------------------------------
 // 有真实进度：按阶段推进
-// ---------------------------------------------------------------------------
 
 test("按 SSE 事件推进：显式 progress 优先，当前阶段高亮", () => {
   // 后端 done 的语义是「已完成阶段数（含当前）」⇒ 当前阶段下标 = done
@@ -107,9 +103,7 @@ test("阶段全跑完但没有当前阶段可定位时，activeIndex = -1（不�
   assert.equal(model.doneIndexes.length, ML_STAGES.length);
 });
 
-// ---------------------------------------------------------------------------
 // 没有真实进度：不确定进度
-// ---------------------------------------------------------------------------
 
 test("不确定进度：不猜当前阶段，也不谎报百分比", () => {
   const model = resolveTaskProgress({ stages: EXPERIMENT_RUN_STAGES, indeterminate: true });
@@ -129,9 +123,7 @@ test("不确定进度下同样不推断当前阶段，但阶段清单照常输�
   assert.equal(model.activeIndex, -1);
 });
 
-// ---------------------------------------------------------------------------
 // 终态
-// ---------------------------------------------------------------------------
 
 test("成功：全部阶段标为完成，进度 100", () => {
   const model = resolveTaskProgress({ stages: ML_STAGES, progress: 42, status: "success" });
@@ -155,9 +147,7 @@ test("失败：保留已到达的进度，不谎报 100；没给当前阶段则�
   assert.equal(withStage.activeIndex, 2);
 });
 
-// ---------------------------------------------------------------------------
 // 各链路注入的阶段描述
-// ---------------------------------------------------------------------------
 
 test("Agent 阶段归并：4 个粗阶段，「工具完成」不得被误判成收尾阶段", () => {
   assert.equal(AGENT_TASK_STAGES.length, 4);
@@ -190,9 +180,10 @@ test("Workflow 阶段取画布节点顺序与节点名，未知类型回退成�
   assert.deepEqual(workflowStages([{ id: "", type: "noop" }])[0].id, "node-0");
 });
 
-test("同步接口的预计耗时文案集中定义，与需求口径一致", () => {
+test("进度文案集中定义；工作流已改为异步提交", () => {
   assert.equal(ML_TRAIN_ESTIMATE, "模型训练中，预计需要 30 秒");
   assert.ok(EXPERIMENT_RUN_STAGES.length >= 3);
   assert.match(EXPERIMENT_RUN_ESTIMATE, /30 秒/);
-  assert.match(WORKFLOW_RUN_ESTIMATE, /30 秒/);
+  // run 接口现在立即返回 run_id，文案不再承诺整体耗时，而是说明后台执行。
+  assert.match(WORKFLOW_RUN_ESTIMATE, /后台执行/);
 });

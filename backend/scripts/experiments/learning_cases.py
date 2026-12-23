@@ -55,9 +55,7 @@ SEP = "-" * 72
 SECTION = "=" * 72
 
 
-# ============================================================
 # 环境
-# ============================================================
 def setup_env() -> dict[str, Any]:
     engine_db = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -93,9 +91,7 @@ def _ai_explain(topic: str, fact: str) -> str:
     return f"[AI 解释 · {topic}] {fact}"
 
 
-# ============================================================
 # 领域 1：数据清洗
-# ============================================================
 def domain_1_cleaning(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 1：数据清洗（缺失值 / 重复行 / 异常值）")
@@ -133,9 +129,7 @@ def domain_1_cleaning(env: dict[str, Any]) -> dict[str, Any]:
             "missing_before": missing_before, "missing_after": missing_after}
 
 
-# ============================================================
 # 领域 2：数据合并
-# ============================================================
 def domain_2_merge(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 2：数据合并（两表 Join）")
@@ -165,9 +159,7 @@ def domain_2_merge(env: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "数据合并", "output_rows": merged.height, "matched": report.matched_rows}
 
 
-# ============================================================
 # 领域 3：EDA
-# ============================================================
 def domain_3_eda(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 3：EDA（描述统计 / 相关性）")
@@ -198,9 +190,7 @@ def domain_3_eda(env: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "EDA", "height_weight_corr": round(hw_corr, 3)}
 
 
-# ============================================================
 # 领域 4：分类
-# ============================================================
 def domain_4_classification(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 4：分类（逻辑回归）")
@@ -237,9 +227,7 @@ def domain_4_classification(env: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "分类", "accuracy": metrics.get("accuracy"), "f1": metrics.get("f1")}
 
 
-# ============================================================
 # 领域 5：回归
-# ============================================================
 def domain_5_regression(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 5：回归（线性回归）")
@@ -276,9 +264,7 @@ def domain_5_regression(env: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "回归", "r2": metrics.get("r2"), "rmse": metrics.get("rmse")}
 
 
-# ============================================================
 # 领域 6：聚类
-# ============================================================
 def domain_6_clustering(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 6：聚类（KMeans）")
@@ -315,9 +301,7 @@ def domain_6_clustering(env: dict[str, Any]) -> dict[str, Any]:
     return {"domain": "聚类", "silhouette": metrics.get("silhouette")}
 
 
-# ============================================================
 # 领域 7：LLM 工具调用
-# ============================================================
 def domain_7_llm_tool_calling(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 7：LLM 工具调用（Agent 用工具）")
@@ -350,9 +334,7 @@ def domain_7_llm_tool_calling(env: dict[str, Any]) -> dict[str, Any]:
             "plan_goal": "检查数据集质量"}
 
 
-# ============================================================
 # 领域 8：Agent（完整运行时）
-# ============================================================
 def domain_8_agent(env: dict[str, Any]) -> dict[str, Any]:
     print("\n" + SECTION)
     print("领域 8：Agent（完整运行时：规划 + 执行）")
@@ -389,9 +371,7 @@ def domain_8_agent(env: dict[str, Any]) -> dict[str, Any]:
             "tool_calls": run.tool_call_count, "plan_tools": plan_tools}
 
 
-# ============================================================
 # 主入口
-# ============================================================
 def save_json(rows: list[dict[str, Any]], name: str) -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     path = RESULTS_DIR / name

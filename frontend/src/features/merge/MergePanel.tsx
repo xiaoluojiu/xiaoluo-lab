@@ -596,9 +596,7 @@ export function MergePanel() {
   );
 }
 
-/* ============================================================
- * Preview Card
- * ============================================================ */
+/* Preview Card */
 function PreviewCard({ preview }: { preview: MergePreviewResult }) {
   return (
     <div
@@ -671,9 +669,7 @@ function PreviewTable({
   );
 }
 
-/* ============================================================
- * Execute Success
- * ============================================================ */
+/* Execute Success */
 function ExecuteSuccessCard({ result }: { result: MergeExecuteResult }) {
   return (
     <div className="card" style={{ marginTop: "var(--space-3)", borderColor: "var(--success)" }}>
@@ -703,9 +699,7 @@ function ExecuteSuccessCard({ result }: { result: MergeExecuteResult }) {
   );
 }
 
-/* ============================================================
- * Small helpers
- * ============================================================ */
+/* Small helpers */
 const thStyle: React.CSSProperties = {
   textAlign: "left",
   padding: "8px 10px",

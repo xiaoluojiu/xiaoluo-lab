@@ -204,10 +204,15 @@ app/
 │   ├── data_tools.py / dataset_tools.py / eda_tools.py / ml_tools.py /
 │   ├── report_tools.py / workflow_tools.py
 │
-└── agent/                        ★ 数据分析 Agent（扁平 9 模块，无子包）
-    ├── engine.py                 ★ 有界执行器：路由 → playbook → 逐步执行 → 渲染（唯一控制流）
+└── agent/                        ★ 数据分析 Agent（扁平模块，无子包）
+    ├── engine.py                 ★ 有界执行器：路由 → 计划 IR → 逐步执行 → 渲染（唯一控制流）
     ├── intents.py                规则意图路由（关键词打分，零 LLM）
     ├── playbooks.py              意图 → 固定工具链（PlaybookStep 含 carry / fallback / ask_if / tuned_slots）
+    ├── ir.py                     ★ 结构化计划 IR：PlanStep / AnalysisPlan（可序列化、可编辑、可追溯）
+    ├── planner.py                ★ 计划构建：主意图 + 可合并的从属意图 → IR；编辑后的计划还原
+    ├── validator.py              ★ 独立计划校验器：未知工具 / 依赖成环 / 步数上限 / 未绑定数据集
+    ├── tool_knowledge.py         ★ 工具知识卡 + 检索式召回（RAG for tools，规划前置辅助，零 Token）
+    ├── llm_planner.py            ★ 可选的大模型规划器：仅路由未命中时启用，输出 JSON → IR
     ├── slots.py                  参数抽取：自动 → 规则 → LLM（仅兜底，带工具 schema 的 enum 提示）
     ├── answer.py                 答案渲染：模板（默认）/ LLM 润色（可选）
     ├── models.py                 ★ 与前端 src/types/agent.ts 逐字对齐的运行期模型
@@ -332,9 +337,13 @@ POST /agent/sessions/{id}/messages  （api/v1/agent.py: send_message）
 
 AgentEngine.run（engine.py）—— 一次性、有界、可挂起可恢复，**没有循环式重规划**：
   route       intents.route(user_request)：关键词打分（强 +3 / 弱 +1 / 阈值 3）
-              → 未命中即 CHAT，走 render_chat 直接结束
-              → 命中多个时只执行主意图，其余放进 RouteResult.secondary 并在 reason 里明说
-  plan        playbooks.get_playbook(intent)：意图 → 固定工具链（1~3 步，写死）
+              → 未命中即 CHAT；命中多个时主意图 + secondary（见下）
+  plan        ★ 计划 IR（ir.py / planner.py / validator.py）
+              · 主意图 playbook + 可合并的从属意图（编排/产出类意图记进 deferred_intents）
+              · 工具知识召回（tool_knowledge.py）只做标注与校验提示，零 Token
+              · validator 独立校验：未知工具 / 依赖成环 / 步数上限 / 未绑定数据集
+              · 路由未命中且像分析诉求时，可选的 llm_planner 产出 JSON → IR（无模型则跳过）
+              · plan_mode="review"（或 AGENT_PLAN_REVIEW=true）时挂起，等用户编辑任务表
   execute     逐步执行；每步做五件事，做完就往下走：
               ① _build_params（defaults → 会话 dataset_id → carry → 澄清答案 → 规则/LLM 抽取）
                  · tuned_slots（可微调槽位，如 ml.train 的 model / params）：
@@ -344,9 +353,11 @@ AgentEngine.run（engine.py）—— 一次性、有界、可挂起可恢复，*
                  → 挂起反问，并把候选列作为可点选项一并返回；顺序上先于权限裁决
               ④ PermissionManager.check：缺权限即 DENY；HIGH/CRITICAL 挂起等确认
               ⑤ 执行工具 → 记 ToolCall → 发 tool_call / tool_result / validation
+                 · 步骤状态实时回写计划：pending / running / success / failed / blocked
   render      answer.render：模板渲染（默认）或 LLM 润色（配了 Key 才用，且受预算限制）
               → 模板里附「解读与下一步」：指标阈值解读 + 未建模说明 + 大体量抽样提醒
   finish      把助手这一轮的话写进 session.history（前端重建对话的唯一数据源）
+              → 未执行步骤 / 被推迟的意图在答案末尾显式说明
               → 发 usage + completed/failed；清理凭据与挂起请求
 ```
 
@@ -379,8 +390,14 @@ LLM 抽取时只看到参数名看不到 enum 只能填 `auto`。三层都要修
 写进 prompt。只给 `["model"]` 这种光秃秃的键名，模型只能填 `auto` 或省略 ——
 看起来就是「Agent 不会按诉求调参数」。
 
-**有界性**：`MAX_STEPS=8`、`MAX_LLM_CALLS=4`、`WALL_CLOCK_SECONDS=300`、
-单 run 事件上限 500。超界不会重规划，只会如实失败。
+**有界性**：`AGENT_MAX_STEPS` 默认 12（硬天花板 24）、`AGENT_LLM_MAX_CALLS`
+默认 12（硬天花板 50）、累计 Token 上限 `AGENT_LLM_MAX_TOTAL_TOKENS`、
+`WALL_CLOCK_SECONDS=600`、单 run 事件上限 500。超界不会重规划，只会如实失败。
+
+**计划审批闭环**：`POST /agent/plan` 只把自然语言变成可编辑任务表（不创建运行、零 Token）；
+`plan_mode="review"` 时运行在调用任何工具前挂起为 `waiting_confirmation`
+（`pending_confirmation.tool == "__plan__"`），前端任务表可改工具 / 标题 / 启停，
+`POST /agent/runs/{id}/plan` 回传编辑结果 → 校验器通过后才恢复执行。
 
 **授权语义**：一次确认只放行**被确认的那一个**高风险工具 ——
 `authorized_key = "{step_index}:{tool}"`，用掉即置空，越权由 `PermissionManager` 与 deny/cancel 兜底。
@@ -393,14 +410,14 @@ LLM 抽取时只看到参数名看不到 enum 只能填 `auto`。三层都要修
 
 | 维度 | 旧架构 | 新架构 |
 | --- | --- | --- |
-| 控制流 | `AgentLoop` 迭代循环（Observe→Decide→Execute→Update→Continue） | 固定 playbook 顺序执行，**无重规划循环** |
-| 决策 | 六层分层 + local_router（TF-IDF/Qwen）+ Remote 结构化升级 | 一层关键词打分（`intents.py`），零 LLM |
+| 控制流 | `AgentLoop` 迭代循环（Observe→Decide→Execute→Update→Continue） | 计划 IR 顺序执行，**无重规划循环** |
+| 决策 | 六层分层 + local_router（TF-IDF/Qwen）+ Remote 结构化升级 | 一层关键词打分（`intents.py`）+ 结构化计划 IR（可选模型规划） |
 | 状态 | 会话级 `TaskState` 跨 Run 持续 | 运行级 `AgentRun.resume_step`，挂起即存档 |
 | 执行 | `executor` + `validator` + 三套失败重试策略 | 引擎内直接执行，失败即如实终止（可标 `skippable`） |
 | 上下文 | `context/`（builder/budget/cache/models）+ 预算记账 | 无上下文包；每步只传工具需要的参数 |
 | LLM | `llm/` 7 模块（base/capabilities/local/mock/openai_compatible/structured/usage） | 单文件 `llm.py` |
 | 权限 | `permission/{manager,models,rules}` 三处分散 | 单文件 `permission.py`，一个纯函数 |
-| 代码量 | Agent 模块约 5 500 行（`loop.py` 单文件 1 084 行） | 9 个扁平模块，约 2 600 行 |
+| 代码量 | Agent 模块约 5 500 行（`loop.py` 单文件 1 084 行） | 14 个扁平模块，约 4 000 行 |
 | 磁盘 | store 涨到 15.87 MB（约 20 万条 replanning 事件） | 事件天然很少，且硬性封顶 500/运行 |
 
 ### 3.7 Workflow DAG 执行

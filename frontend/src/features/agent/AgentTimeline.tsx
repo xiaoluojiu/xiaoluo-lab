@@ -33,7 +33,14 @@ function describe(ev: AgentEvent, tools: AgentToolInfo[]): string {
         return `检索到 ${p.count ?? names.length} 个候选工具：${head}${names.length > 3 ? " 等" : ""}`;
       }
       if (p.stage === "plan_ready") {
-        return `${p.cache_hit ? "命中 Plan Cache" : "生成执行计划"}：${String(p.goal ?? "")}（${p.steps ?? 0} 步）`;
+        const extra = ((p.deferred_intents as unknown[] | undefined) ?? []).length;
+        return `${p.cache_hit ? "命中 Plan Cache" : "生成执行计划"}：${String(p.goal ?? "")}（${p.steps ?? 0} 步${extra ? `，另有 ${extra} 项未执行` : ""}）`;
+      }
+      if (p.stage === "plan_awaiting_approval") {
+        return `执行计划待确认：${String(p.goal ?? "")}（${p.steps ?? 0} 步）`;
+      }
+      if (p.stage === "plan_approved") {
+        return `计划已确认，开始执行：${String(p.goal ?? "")}（${p.steps ?? 0} 步）`;
       }
       return String(p.stage ?? "上下文就绪");
     case "permission":

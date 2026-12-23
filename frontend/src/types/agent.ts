@@ -143,6 +143,54 @@ export interface AgentSession {
   archived?: boolean;
 }
 
+/**
+ * 结构化计划 IR（后端 `app/agent/ir.py` 逐字对齐）。
+ *
+ * 计划是「可编辑任务表」的数据源：执行前用户可以禁用 / 删除 / 更换步骤，
+ * 执行中每一步的 status 会实时回写到这里。
+ */
+export type AgentPlanStepStatus = "pending" | "running" | "success" | "failed" | "skipped" | "blocked";
+
+export interface AgentPlanStep {
+  id: string;
+  tool: string;
+  title: string;
+  args?: Record<string, unknown>;
+  depends_on?: string[];
+  optional?: boolean;
+  reason?: string;
+  status?: AgentPlanStepStatus;
+  error?: string;
+  intent?: string;
+  /** 工具声明的风险等级（low / medium / high）。 */
+  risk?: string;
+  requires_confirmation?: boolean;
+  enabled?: boolean;
+}
+
+export interface AgentPlanIssue {
+  severity: "error" | "warning" | "info";
+  code: string;
+  message: string;
+  step_id?: string;
+}
+
+export interface AgentPlan {
+  goal?: string;
+  intent?: string;
+  steps?: AgentPlanStep[];
+  notes?: string;
+  /** 识别到但本次不执行的意图（编排 / 产出类），必须在回答里说明。 */
+  deferred_intents?: { intent: string; title?: string; reason?: string }[];
+  /** 工具知识召回的参考工具（RAG for tools）。 */
+  retrieved_tools?: { name: string; score: number; matched?: string[] }[];
+  issues?: AgentPlanIssue[];
+  awaiting_approval?: boolean;
+  approved?: boolean;
+  strategy?: string;
+  version?: number;
+}
+
 export interface AgentRun {
   id: string;
   session_id: string;
@@ -150,7 +198,7 @@ export interface AgentRun {
   status: AgentRunStatus;
   final_answer: string;
   error: string;
-  plan: { goal?: string; steps?: unknown[]; notes?: string } | null;
+  plan: AgentPlan | null;
   tool_calls: ToolCall[];
   tool_call_count: number;
   pending_confirmation: PermissionRequest | null;

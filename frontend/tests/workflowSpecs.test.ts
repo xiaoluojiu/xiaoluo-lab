@@ -25,9 +25,7 @@ function param(type: string, key: string) {
   return p;
 }
 
-/* ------------------------------------------------------------------ */
 /* 改动 1：data.clean 策略枚举 + 条件依赖                              */
-/* ------------------------------------------------------------------ */
 
 test("data.clean 的 strategy 选项值集合与后端 STRATEGIES 一致", () => {
   const strategy = param("data.clean", "strategy");
@@ -43,27 +41,21 @@ test("data.clean 填充值参数仅在 strategy=constant 时显示", () => {
   assert.equal(value.key, "value");
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 2：data.string 操作枚举                                        */
-/* ------------------------------------------------------------------ */
 
 test("data.string 的 op 选项值集合与后端 STRING_OPERATIONS 一致", () => {
   const op = param("data.string", "op");
   assert.deepEqual(op.options!.map((item) => item.value), ["trim", "lower", "upper", "replace", "regex"]);
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 3：data.duplicate 删除 keep=none                                */
-/* ------------------------------------------------------------------ */
 
 test("data.duplicate 的 keep 仅保留 first/last", () => {
   const keep = param("data.duplicate", "keep");
   assert.deepEqual(keep.options!.map((item) => item.value), ["first", "last"]);
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 5：ml.train 模型清单（仅监督模型）                             */
-/* ------------------------------------------------------------------ */
 
 test("ML_MODELS 含直方图梯度提升与 KNN 分类，且不含 kmeans/pca", () => {
   const model = param("ml.train", "model");
@@ -74,9 +66,7 @@ test("ML_MODELS 含直方图梯度提升与 KNN 分类，且不含 kmeans/pca", 
   assert.ok(!values.includes("pca"));
 });
 
-/* ------------------------------------------------------------------ */
 /* 改动 6：语义节点纳入 + 报告分类 + 无遗漏                            */
-/* ------------------------------------------------------------------ */
 
 test("四个语义节点均有 specOf 定义，且 MISSING_FROM_PALETTE 为空", () => {
   for (const type of ["dataset.read", "data.quality_check", "data.statistics", "report.summary"]) {
@@ -85,9 +75,7 @@ test("四个语义节点均有 specOf 定义，且 MISSING_FROM_PALETTE 为空",
   assert.equal(MISSING_FROM_PALETTE.length, 0);
 });
 
-/* ------------------------------------------------------------------ */
 /* 模板形状                                                             */
-/* ------------------------------------------------------------------ */
 
 test("每个模板的所有节点类型均有 specOf 定义", () => {
   for (const template of WORKFLOW_TEMPLATES) {
@@ -118,9 +106,7 @@ test("filter-aggregate 模板的 aggregations 为数组且首项含 column/func"
   assert.ok("column" in first && "func" in first);
 });
 
-/* ------------------------------------------------------------------ */
 /* 运行前置校验                                                         */
-/* ------------------------------------------------------------------ */
 
 test("runPreflight：缺名字 / 空节点 / 缺必填均返回非 null blocker", () => {
   assert.ok(runPreflight("   ", [node("load", "data.load", { dataset_id: 1 })]));

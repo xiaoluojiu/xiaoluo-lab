@@ -9,8 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app import __version__
-from app.agent.llm import LLMException, LLMMessage
-from app.agent.llm import OpenAICompatibleProvider
+from app.agent.llm import LLMException, LLMMessage, OpenAICompatibleProvider, normalize_base_url
 from app.api.deps import get_storage_service
 from app.core.config import settings
 from app.core.exceptions import ValidationException
@@ -129,9 +128,15 @@ def update_llm_settings(body: LLMUpdateRequest) -> ApiResponse[dict[str, Any]]:
     ``config._restore_persisted_llm`` 回填。此前这份配置只活在内存里，
     用户每次重启平台都得重点一次「保存并应用」。
     """
-    settings.LLM_PROVIDER = body.provider_type.strip() or "openai_compatible"
-    settings.LLM_BASE_URL = body.base_url.strip()
-    settings.LLM_MODEL = body.model.strip()
+    settings.LLM_PROVIDER = body.provider_type.strip() or settings.LLM_PROVIDER or "openai_compatible"
+    # ★ 只有真的传了值才覆盖，与上面 docstring 的「未提供字段保留原值」一致。
+    #   旧实现无条件赋值：设置页任何一次只改模型 / 只改 Key 的保存，都会把
+    #   base_url 与 model 清成空串，Provider 随后直接报「未配置模型名」。
+    #   Base URL 统一归一（去掉 /anthropic、粘贴的 /chat/completions、末尾斜杠）。
+    if body.base_url.strip():
+        settings.LLM_BASE_URL = normalize_base_url(body.base_url)
+    if body.model.strip():
+        settings.LLM_MODEL = body.model.strip()
     if body.context_window is not None:
         settings.LLM_CONTEXT_WINDOW = body.context_window
     if body.max_output_tokens is not None:
@@ -168,28 +173,40 @@ def _provider_error_message(exc: Exception) -> str:
     if not isinstance(exc, LLMException):
         return str(exc)
     details = exc.details if isinstance(exc.details, dict) else {}
+    # 状态码 + 可执行提示。用户最常见的两个坑是「Base URL 填了 /anthropic」
+    # 与「模型名拼错」，只回显厂商原文（Not Found / Model Not Exist）很难自查。
+    status = int(details.get("status") or 0)
+    hints = {
+        401: "API Key 无效或已过期，请重新复制完整 Key",
+        403: "该 Key 无权访问这个模型",
+        404: "接口地址不存在：Base URL 应是 OpenAI 兼容根地址（不要带 /anthropic 或 /chat/completions）",
+        422: "请求参数未被接受，请检查模型名是否正确",
+    }
+    hint = hints.get(status)
     raw_body = details.get("body")
     if not raw_body:
-        return exc.message
+        return f"{exc.message}（{hint}）" if hint else exc.message
     try:
         payload = json.loads(raw_body) if isinstance(raw_body, str) else raw_body
     except (TypeError, ValueError):
         payload = None
     if isinstance(payload, dict):
         error = payload.get("error")
+        provider_message = None
         if isinstance(error, dict):
             provider_message = error.get("message") or error.get("detail") or error.get("code")
-            if provider_message:
-                return f"{exc.message}：{provider_message}"
-        provider_message = payload.get("message") or payload.get("detail")
+        if not provider_message:
+            provider_message = payload.get("message") or payload.get("detail")
         if provider_message:
-            return f"{exc.message}：{provider_message}"
-    return f"{exc.message}：{str(raw_body)[:300]}"
+            base = f"{exc.message}：{provider_message}"
+            return f"{base}（{hint}）" if hint else base
+    base = f"{exc.message}：{str(raw_body)[:300]}"
+    return f"{base}（{hint}）" if hint else base
 
 
 @router.post("/llm/test", response_model=ApiResponse[dict[str, Any]])
 def test_llm_connection(body: LLMTestRequest) -> ApiResponse[dict[str, Any]]:
-    base_url = body.base_url.strip() or settings.LLM_BASE_URL
+    base_url = normalize_base_url(body.base_url.strip() or settings.LLM_BASE_URL)
     model = body.model.strip() or settings.LLM_MODEL
     api_key = body.api_key.strip() or settings.LLM_API_KEY
     if not api_key:

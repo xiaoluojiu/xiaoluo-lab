@@ -1388,3 +1388,91 @@
   color: var(--primary);
   font-size: 12px;
 }
+
+/* ---------------- 运行历史（抽屉页签） ---------------- */
+
+.wf-editor-history {
+  min-height: 80px;
+}
+
+.wf-editor-history-empty {
+  margin: 0;
+  padding: 18px 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.wf-editor-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-editor-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.wf-editor-history-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.wf-editor-history-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wf-editor-history-line strong {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wf-editor-history-meta {
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wf-editor-history-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.wf-editor-history-dot.success {
+  background: var(--success);
+}
+
+.wf-editor-history-dot.failed {
+  background: var(--danger);
+}
+
+.wf-editor-history-dot.running {
+  background: var(--primary);
+}
+
+.wf-editor-history-tail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+}

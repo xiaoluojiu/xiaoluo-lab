@@ -34,9 +34,7 @@ from app.tools.eda_tools import (
 from app.tools.result import ToolResult
 from app.workflow.recommend import plan_options, plan_question, recommend_plans, resolve_plan
 
-# ----------------------------------------------------------------------
 # 一、图表必须真的画出来
-# ----------------------------------------------------------------------
 
 
 class _Step:
@@ -98,9 +96,7 @@ def test_no_chart_means_no_notice():
     assert _chart_notice([(_Step({}), _Result({}))]) == ""
 
 
-# ----------------------------------------------------------------------
 # 二、图表参数纠偏（类型敏感）
-# ----------------------------------------------------------------------
 
 
 def test_scatter_swaps_when_x_is_not_numeric():
@@ -160,9 +156,7 @@ def test_grouped_bar_handles_reversed_word_order():
     assert fixed["y"] == "monthly_charges"
 
 
-# ----------------------------------------------------------------------
 # 三、Workflow 自主设计
-# ----------------------------------------------------------------------
 
 _COLUMNS = [
     "customer_id", "tenure_months", "region", "channel",
@@ -267,9 +261,7 @@ def test_plan_options_have_value_label_note():
         assert opt["label"] and opt["note"]
 
 
-# ----------------------------------------------------------------------
 # 四、槽位抽取
-# ----------------------------------------------------------------------
 
 
 def test_workflow_name_is_extracted():
@@ -395,9 +387,7 @@ def test_rule_extract_fills_name_plan_and_bins():
     assert got["plan"] == "2"
 
 
-# ----------------------------------------------------------------------
 # 五、路由与打断
-# ----------------------------------------------------------------------
 
 
 def test_create_verb_plus_workflow_noun_routes_to_create():
@@ -587,9 +577,7 @@ def test_chart_followup_routes_to_visualize():
     assert route("那个图换成 30 个分箱再看看").intent.value == "visualize"
 
 
-# ----------------------------------------------------------------------
 # 六、引擎：选择值与回指
-# ----------------------------------------------------------------------
 
 
 def test_invalid_choice_is_dropped_so_the_user_gets_asked():

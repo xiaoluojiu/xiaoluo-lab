@@ -405,9 +405,7 @@ export default function ConnectorPanel() {
   );
 }
 
-/* =============================================================
-   单个连接器的数据接入工作台
-   ============================================================= */
+/* 单个连接器的数据接入工作台 */
 
 function ConnectorWorkbench({ connector }: { connector: Connector | null }) {
   const [tables, setTables] = useState<ConnectorTable[]>([]);

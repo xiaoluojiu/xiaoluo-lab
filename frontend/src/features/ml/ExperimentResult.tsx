@@ -193,7 +193,6 @@ export function ExperimentResult({ result, columns = [], sampleRows = [], target
       ? buildTargetDistribution(sampleRows, target, columns)
       : [];
 
-  // 准备图表数据
   const metricEntries = Object.entries(run.metrics ?? {}).filter(
     ([k, v]) => typeof v === "number" && !k.includes("_note"),
   );

@@ -20,9 +20,7 @@ from pathlib import Path
 import polars as pl
 
 
-# ============================================================
 # 1. 用户表（含缺失值，主键唯一）
-# ============================================================
 def make_users(n: int = 200) -> pl.DataFrame:
     rng = random.Random(42)
     rows = []
@@ -40,9 +38,7 @@ def make_users(n: int = 200) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
-# ============================================================
 # 2. 订单表（字段名差异：userId 下划线变驼峰）
-# ============================================================
 def make_orders(n: int = 500) -> pl.DataFrame:
     rng = random.Random(7)
     rows = []
@@ -62,9 +58,7 @@ def make_orders(n: int = 500) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
-# ============================================================
 # 3. 商品表（Excel 多 Sheet 演示）
-# ============================================================
 def make_products(n: int = 50) -> pl.DataFrame:
     rng = random.Random(99)
     categories = ["电子", "服饰", "食品", "家居", "图书"]
@@ -80,9 +74,7 @@ def make_products(n: int = 50) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
-# ============================================================
 # 4. 活动表（含极端值/异常分布，用于 EDA）
-# ============================================================
 def make_events(n: int = 1000) -> pl.DataFrame:
     rng = random.Random(123)
     rows = []
@@ -101,9 +93,7 @@ def make_events(n: int = 1000) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
-# ============================================================
 # 写入工具
-# ============================================================
 def write_csv(df: pl.DataFrame, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     df.write_csv(path)
@@ -122,10 +112,8 @@ def write_xlsx(multi_sheet: dict[str, pl.DataFrame], path: Path) -> None:
         with __import__("xlsxwriter").Workbook(str(path)) as wb:
             for sheet_name, df in multi_sheet.items():
                 ws = wb.add_worksheet(sheet_name)
-                # 写表头
                 for c, col in enumerate(df.columns):
                     ws.write(0, c, col)
-                # 写数据
                 for r, row in enumerate(df.iter_rows(), start=1):
                     for c, val in enumerate(row):
                         if val is not None:
@@ -145,9 +133,7 @@ def write_xlsx(multi_sheet: dict[str, pl.DataFrame], path: Path) -> None:
         wb.save(str(path))
 
 
-# ============================================================
 # 主入口
-# ============================================================
 def generate(out_dir: Path, formats: list[str]) -> dict[str, Path]:
     """生成全部 demo 数据到 out_dir，返回已写入文件路径映射。"""
     out_dir.mkdir(parents=True, exist_ok=True)

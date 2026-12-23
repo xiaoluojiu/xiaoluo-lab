@@ -230,9 +230,46 @@
 .ai-overview-row { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .ai-overview-row span { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
 .ai-overview-row strong { display: block; margin-top: 5px; font-size: 13px; line-height: 1.5; }
-.ai-plan-steps { margin-top: 14px; }
-.ai-plan-step { display: flex; gap: 9px; align-items: flex-start; margin-top: 8px; font-size: 12px; line-height: 1.5; }
-.ai-plan-step span { flex: 0 0 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--surface-muted); color: var(--muted); text-align: center; font-size: 10px; }
+/* ---------- 可编辑任务表（计划 IR） ---------- */
+.ai-plan { margin-top: 14px; }
+.ai-plan-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ai-plan-head strong { display: block; margin-top: 4px; font-size: 13px; line-height: 1.4; }
+.ai-plan-tag { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--surface-muted); color: var(--muted); font-size: 10px; }
+.ai-plan-table { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.ai-plan-row {
+  display: grid; grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) 72px;
+  gap: 8px; align-items: center; padding: 7px 9px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface-muted); font-size: 12px;
+}
+.ai-plan.editable .ai-plan-row { grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 64px 136px; }
+.ai-plan-row.head { border: none; background: none; padding: 0 9px; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
+.ai-plan-row.disabled { opacity: .55; }
+.ai-plan-index { width: 22px; height: 22px; line-height: 22px; border-radius: 50%; background: var(--surface); color: var(--muted); text-align: center; font-size: 10px; }
+.ai-plan-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-plan-optional { margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 9.5px; font-style: normal; }
+.ai-plan-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ai-plan-risk { margin-left: 6px; padding: 0 5px; border-radius: 999px; font-size: 9.5px; font-style: normal; background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
+.ai-plan-risk.high { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.ai-plan-status { justify-self: start; padding: 1px 7px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 10px; }
+.ai-plan-status.success { color: var(--success); }
+.ai-plan-status.failed { color: var(--danger); }
+.ai-plan-status.running { color: var(--accent); }
+.ai-plan-status.warning { color: var(--warning); }
+.ai-plan-input, .ai-plan-select {
+  width: 100%; min-width: 0; padding: 4px 7px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px;
+}
+.ai-plan-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.ai-plan-actions .btn { padding: 2px 8px; font-size: 11px; }
+.ai-plan-toggle { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.ai-plan-add { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.ai-plan-issues { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.ai-plan-issue { font-size: 11.5px; line-height: 1.45; }
+.ai-plan-issue.error { color: var(--danger); }
+.ai-plan-issue.warning { color: var(--warning); }
+.ai-plan-issue.info { color: var(--muted); }
+.ai-plan-deferred { margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+.ai-plan-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .ai-latest-result { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .ai-latest-result p { margin: 6px 0 0; color: var(--text); font-size: 12px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 
@@ -294,9 +331,7 @@
 .ai-tool-advanced pre { max-height: 160px; margin: 6px 0 0; padding: 8px; overflow: auto; border-radius: 5px; background: var(--surface-muted); font-size: 10px; line-height: 1.4; }
 .ai-tool-advanced + .ai-tool-advanced { margin-top: 6px; }
 
-/* =========================================================
-   响应式
-   ========================================================= */
+/* 响应式 */
 @media (max-width: 1440px) {
   .ai-lab-page .ai-workspace { grid-template-columns: 216px minmax(0, 1fr); }
   .ai-lab-page .ai-workspace.panel-open { grid-template-columns: 216px minmax(0, 1fr); }

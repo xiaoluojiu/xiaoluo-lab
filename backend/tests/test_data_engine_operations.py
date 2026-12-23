@@ -31,9 +31,7 @@ from app.data_engine.operations import (
 from app.data_engine.service import DataEngineService
 
 
-# =========================================================
 # Bug #1: handle_missing constant 分支按列 dtype 转换 value
-# =========================================================
 
 def test_handle_missing_constant_fill_int_column_accepts_string_value():
     """前端 CleanForm 永远传字符串；Int64 列上的 fill_null("0") 旧实现会抛 Polars 类型错误。"""
@@ -85,9 +83,7 @@ def test_handle_missing_constant_fill_boolean_column_rejects_garbage_string():
         handle_missing(df, strategy="constant", columns=["flag"], value="maybe")
 
 
-# =========================================================
 # Bug #3: aggregate count 在 column="" 时按行计数
-# =========================================================
 
 def test_aggregate_count_with_empty_string_column_uses_pl_len():
     """前端 AggregateForm 默认 column=""，count 应按行计数（pl.len()），而非报「列未找到」。"""
@@ -130,9 +126,7 @@ def test_aggregate_non_count_func_rejects_empty_column():
     assert "requires 'column'" in exc.value.message
 
 
-# =========================================================
 # Bug #4: service._validate_operation_params 对 string/cast 前置拦截
-# =========================================================
 
 @pytest.fixture()
 def service() -> DataEngineService:
@@ -179,9 +173,7 @@ def test_service_validate_cast_op_rejects_empty_types_dict(service: DataEngineSe
     assert "non-empty 'types'" in exc.value.message
 
 
-# =========================================================
 # 正向回归：修复不应破坏既有 happy path
-# =========================================================
 
 def test_handle_missing_constant_fill_string_column_still_works():
     """字符串列的常量填充应保持原有行为（value 直接当作字符串使用）。"""

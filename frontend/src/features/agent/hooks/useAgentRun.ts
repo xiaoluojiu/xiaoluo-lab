@@ -29,7 +29,9 @@ import {
   getRun,
   replyClarification,
   sendMessage,
+  updateRunPlan,
   type AgentToolInfo,
+  type PlanEditStep,
 } from "../../../api/agent";
 import { shouldAutoConfirm } from "../../../lib/toolPermissions";
 import { toolDisplayName } from "../../../store/aiLab";
@@ -136,6 +138,10 @@ export function useAgentRun(opts: UseAgentRunOptions) {
   /** 澄清回答提交中。 */
   const [clarifying, setClarifying] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** 计划审批模式：review = 执行前先给可编辑任务表；auto 跟随服务端配置。 */
+  const [planMode, setPlanMode] = useState<"auto" | "review" | "execute">("auto");
+  /** 正在提交「按此计划执行」。 */
+  const [applyingPlan, setApplyingPlan] = useState(false);
   const [inspectorTab, setInspectorTabState] = useState<InspectorTab>("overview");
   /**
    * 用户是否**手动**切过 Inspector 页签。
@@ -233,6 +239,18 @@ export function useAgentRun(opts: UseAgentRunOptions) {
     setClarification((prev) => (prev && full.status === "waiting_clarification" ? prev : null));
   }, []);
 
+  /**
+   * 把运行详情里的待授权载荷同步到界面。
+   *
+   * 计划审批（``__plan__``）不是工具授权：它不该弹出工具授权框，
+   * 任务表在运行面板里编辑。这里统一过滤，避免「刷新页面后又冒出一个
+   * 工具名是 __plan__ 的授权弹窗」。
+   */
+  const syncPermission = useCallback((full: AgentRun) => {
+    const pending = full.pending_confirmation;
+    setPermission(pending && pending.tool !== "__plan__" ? pending : null);
+  }, []);
+
   const startPolling = useCallback(
     (runId: string) => {
       if (pollRef.current) window.clearInterval(pollRef.current);
@@ -261,7 +279,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
           setEvents(full.events ?? []);
           bumpProgress(progressOfRun(full));
           setStage(stageOfRun(full));
-          if (full.pending_confirmation) setPermission(full.pending_confirmation);
+          syncPermission(full);
           syncClarification(full);
           // 终止判断用**黑名单**表达「仍在进行」，等价于「不在进行态就停」；
           // 写成集合是为了让「等待用户」这一类语义显形 —— 它们同样要停轮询，
@@ -278,7 +296,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
       }, 2000);
     },
     // syncClarification 只依赖 setter，行为稳定；显式列出以免 lint 报缺失依赖。
-    [setEvents, onError, stopPolling, syncClarification, bumpProgress],
+    [setEvents, onError, stopPolling, syncClarification, syncPermission, bumpProgress],
   );
 
   /** 拉取单次运行详情并落到面板（SSE onDone 之后使用）。 */
@@ -292,10 +310,13 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         setEvents(full.events ?? []);
         bumpProgress(progressOfRun(full));
         setStage(stageOfRun(full));
-        if (full.pending_confirmation) setPermission(full.pending_confirmation);
+        syncPermission(full);
         syncClarification(full);
         // ★ 只做「用户没手动选过」时的自动定位，绝不把用户正在看的页签打回去。
-        autoInspectorTab(full.tool_calls.length ? "chain" : "activity");
+        //   计划待确认时任务表在「概览」，必须定位过去，否则用户看不到可编辑的计划。
+        autoInspectorTab(
+          full.plan?.awaiting_approval ? "overview" : full.tool_calls.length ? "chain" : "activity",
+        );
         // 运行进入终态：通知会话域回拉列表，刷新侧栏标题/消息数/run_ids（切回可恢复最后 run）。
         if (full.status === "completed" || full.status === "failed") onRunFinished?.();
       } catch {
@@ -305,7 +326,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         autoInspectorTab("activity");
       }
     },
-    [setEvents, autoInspectorTab, syncClarification, bumpProgress, onRunFinished],
+    [setEvents, autoInspectorTab, syncClarification, syncPermission, bumpProgress, onRunFinished],
   );
 
   /** 把一条事件的增量应用到界面。授权请求在这里触发自动放行判定。 */
@@ -321,6 +342,14 @@ export function useAgentRun(opts: UseAgentRunOptions) {
       if (fx.clarification !== undefined) setClarification(fx.clarification);
       if (!fx.permission) return;
       const req = fx.permission;
+      // 计划审批不是「高风险工具授权」：它批准的是整份计划，不该弹工具授权框。
+      // 任务表在运行面板里编辑，这里只把状态与运行详情同步过来。
+      if (req.tool === "__plan__") {
+        setStage("计划待确认");
+        setProgress(25);
+        void refreshRun(runId);
+        return;
+      }
       const autoKey = `${runId}:${req.step_index}:${req.tool}`;
       // 设置页把该工具设为「自动放行」时直接替用户确认；仍失败则回退为手动弹窗。
       if (shouldAutoConfirm(req.tool, tools) && !autoAllowedRef.current.has(autoKey)) {
@@ -334,7 +363,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
     },
     // autoAllow 在下方定义，此处读取的是最近一次渲染的闭包；它只用 ref 与 setter，行为稳定。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tools, appendMessage, onNotice, autoInspectorTab],
+    [tools, appendMessage, onNotice, autoInspectorTab, refreshRun],
   );
 
   /**
@@ -366,7 +395,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         if (seq !== seqRef.current) return;
         setRun(full);
         setEvents(full.events ?? []);
-        if (full.pending_confirmation) setPermission(full.pending_confirmation);
+        syncPermission(full);
         syncClarification(full);
         if (full.final_answer) {
           appendMessage({
@@ -382,7 +411,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         if (seq === seqRef.current) setClarifying(false);
       }
     },
-    [activeRunId, clarifying, appendMessage, onError, setEvents, syncClarification, startPolling, bumpProgress],
+    [activeRunId, clarifying, appendMessage, onError, setEvents, syncClarification, syncPermission, startPolling, bumpProgress],
   );
 
   /** 设置页已把该工具设为「自动放行」时的免确认路径。失败回退为手动授权弹窗。 */
@@ -398,7 +427,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         onNotice(`已按设置自动放行「${toolDisplayName(req.tool, tools)}」。`);
         // ★ 与手动 confirm 同理：completed 事件由 SSE 补发（唯一出口），此处不再追加。
         if (resumed.status === "waiting_confirmation" && resumed.pending_confirmation) {
-          setPermission(resumed.pending_confirmation);
+          syncPermission(resumed);
         }
         startPolling(runId);
       } catch (e) {
@@ -407,7 +436,38 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         onError(errText(e, "自动放行失败，请手动确认"));
       }
     },
-    [tools, onNotice, onError, setEvents, startPolling],
+    [tools, onNotice, onError, setEvents, syncPermission, startPolling],
+  );
+
+  /**
+   * 按用户编辑后的任务表执行。
+   *
+   * 后端只在「计划待确认」状态接受它：此时一行工具都还没跑过，改步骤没有歧义。
+   * 提交后由后端从第 0 步恢复，进度与事件继续经同一条 SSE 流 / 轮询同步。
+   */
+  const applyPlan = useCallback(
+    async (steps: PlanEditStep[]) => {
+      const target = activeRunId;
+      if (!target || applyingPlan || !steps.length) return;
+      const seq = seqRef.current;
+      setApplyingPlan(true);
+      onError(null);
+      tabPinnedRef.current = false;
+      try {
+        const resumed = await updateRunPlan(target, steps, true);
+        if (seq !== seqRef.current) return;
+        setRun(resumed);
+        setEvents(resumed.events ?? []);
+        setPermission(null);
+        setStage(stageOfRun(resumed));
+        startPolling(target);
+      } catch (e) {
+        if (seq === seqRef.current) onError(errText(e, "按计划执行失败"));
+      } finally {
+        if (seq === seqRef.current) setApplyingPlan(false);
+      }
+    },
+    [activeRunId, applyingPlan, onError, setEvents, startPolling],
   );
 
   const send = useCallback(
@@ -469,10 +529,20 @@ export function useAgentRun(opts: UseAgentRunOptions) {
           content,
           stream: true,
           datasetIds,
+          planMode,
           signal: controller.signal,
           onEvent: (ev) => {
             runId = ev.run_id;
             applyEffects(push(ev), ev.run_id);
+            // 计划待确认：事件里的 run 还没有工具调用，面板需要拿到完整计划才能
+            // 渲染可编辑任务表。这里回拉一次详情（只 GET，不触发任何执行）。
+            const payload = ev.payload as { awaiting_approval?: unknown; stage?: unknown } | undefined;
+            if (
+              ev.type === "planning" &&
+              (payload?.awaiting_approval === true || payload?.stage === "plan_awaiting_approval")
+            ) {
+              void refreshRun(ev.run_id);
+            }
             // ★ 有事件就说明后端还活着：空闲计时器必须重置。
             //   否则一条跑了 200 秒、全程在推事件的长任务会被 120 秒墙钟掐断。
             window.clearTimeout(idleTimer);
@@ -530,6 +600,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
     [
       sessionId,
       datasetIds,
+      planMode,
       ensureSession,
       appendMessage,
       onError,
@@ -569,7 +640,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
       // ★ 助手回答不再从这里追加：confirm 时 SSE 保持打开，resume 后的 completed 事件
       //   会经同一条流补发（唯一追加出口），这里再 append 一次就会重复上屏。
       if (resumed.status === "waiting_confirmation" && resumed.pending_confirmation) {
-        setPermission(resumed.pending_confirmation);
+        syncPermission(resumed);
       }
       startPolling(target);
     } catch (e) {
@@ -578,7 +649,7 @@ export function useAgentRun(opts: UseAgentRunOptions) {
     } finally {
       setConfirming(false);
     }
-  }, [activeRunId, confirming, onError, onNotice, setEvents, startPolling]);
+  }, [activeRunId, confirming, onError, onNotice, setEvents, syncPermission, startPolling]);
 
   const deny = useCallback(() => {
     // 拒绝必须通知后端终止 run，否则 run 卡在 WAITING_CONFIRMATION，会话被 409 锁死。
@@ -691,11 +762,13 @@ export function useAgentRun(opts: UseAgentRunOptions) {
         setEvents(full.events ?? []);
         bumpProgress(progressOfRun(full));
         setStage(stageOfRun(full));
-        if (full.pending_confirmation) setPermission(full.pending_confirmation);
+        syncPermission(full);
         syncClarification(full);
         // 恢复的是**上一次运行**，页签直接按内容定位（不用 autoInspectorTab）：
         // 这里不存在「用户正在看某个页签」的前提，刚切完会话一切都是新的。
-        setInspectorTabState(full.tool_calls.length ? "chain" : "activity");
+        setInspectorTabState(
+          full.plan?.awaiting_approval ? "overview" : full.tool_calls.length ? "chain" : "activity",
+        );
         // 恢复成功才通知页面（展开面板）。这是「通知」，不是「切换」——
         // 它不参与任何清理逻辑，也不会反过来让 effect 再跑一次。
         onRunRestoredRef.current?.();
@@ -745,5 +818,12 @@ export function useAgentRun(opts: UseAgentRunOptions) {
     deny,
     stop,
     answerClarification,
+    /** 计划审批模式（页面上的「先看计划」开关）。 */
+    planMode,
+    setPlanMode,
+    /** 正在提交编辑后的计划。 */
+    applyingPlan,
+    /** 按编辑后的任务表执行。 */
+    applyPlan,
   };
 }

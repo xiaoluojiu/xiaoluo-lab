@@ -83,9 +83,7 @@ class VersionFrameCache:
         self.misses = 0
         self.evictions = 0
 
-    # ------------------------------------------------------------------
     # 读写
-    # ------------------------------------------------------------------
 
     def get(self, dataset_id: int, version: int) -> pl.DataFrame | None:
         key = (int(dataset_id), int(version))

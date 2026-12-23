@@ -15,8 +15,10 @@ import type { AgentEvent, AgentRun, AgentTokenUsage, AnswerSource, InspectorTab 
 import { AgentTimeline } from "./AgentTimeline";
 import { ToolCallCard } from "./ToolCallCard";
 import { CapabilitiesPanel } from "./CapabilitiesPanel";
+import { PlanTable } from "./PlanTable";
 import { RunUsageHistory, TokenUsageBody } from "./RunUsageViews";
 import type { RunUsageSnapshot } from "./hooks/useAgentUsage";
+import type { PlanEditStep } from "../../api/agent";
 
 const TOOL_STATUS_LABEL: Record<string, string> = {
   pending: "等待中",
@@ -25,15 +27,6 @@ const TOOL_STATUS_LABEL: Record<string, string> = {
   needs_confirmation: "待授权",
   denied: "已拒绝",
 };
-
-function planStepText(step: unknown): string {
-  if (typeof step === "string") return step;
-  if (step && typeof step === "object") {
-    const item = step as Record<string, unknown>;
-    return String(item.title ?? item.goal ?? item.action ?? JSON.stringify(step));
-  }
-  return String(step);
-}
 
 /** 回答来源徽标：明确这条回答是远程模型生成的，还是平台内置规则 / 降级兜底的。 */
 function AnswerSourceChip({ source }: { source: AnswerSource | null | undefined }) {
@@ -110,6 +103,9 @@ export function RunInspector({
   onToggleSize,
   onCollapse,
   onRetry,
+  onApplyPlan,
+  onCancelPlan,
+  planBusy,
 }: {
   run: AgentRun | null;
   events: AgentEvent[];
@@ -127,6 +123,12 @@ export function RunInspector({
   onCollapse: () => void;
   /** 运行失败后的「重试」；由页面注入（复用既有的发送入口），面板本身不发请求。 */
   onRetry?: () => void;
+  /** 计划待确认时按编辑后的任务表执行；由页面注入（复用 useAgentRun.applyPlan）。 */
+  onApplyPlan?: (steps: PlanEditStep[]) => void;
+  /** 取消待确认的计划；通常接 run.stop。 */
+  onCancelPlan?: () => void;
+  /** 计划提交中。 */
+  planBusy?: boolean;
 }) {
   const [capabilities, setCapabilities] = useState<Awaited<ReturnType<typeof getCapabilities>> | null>(null);
   const [capsLoading, setCapsLoading] = useState(true);
@@ -236,12 +238,13 @@ export function RunInspector({
               {!run && <div className="muted">还没有运行记录。</div>}
               {run && <>
                 <div className="ai-overview-row"><span>目标</span><strong>{run.plan?.goal || run.user_request || "当前分析"}</strong></div>
-                {run.plan?.steps?.length ? (
-                  <div className="ai-plan-steps">
-                    <div className="ai-section-kicker">执行计划</div>
-                    {run.plan.steps.map((step, i) => <div className="ai-plan-step" key={i}><span>{i + 1}</span><div>{planStepText(step)}</div></div>)}
-                  </div>
-                ) : <div className="muted">AI 尚未返回结构化执行计划。</div>}
+                <PlanTable
+                  plan={run.plan}
+                  tools={tools}
+                  busy={planBusy}
+                  onApply={onApplyPlan}
+                  onCancel={onCancelPlan}
+                />
                 {run.final_answer && <div className="ai-latest-result"><div className="ai-section-kicker">最新结果</div><p>{run.final_answer}</p></div>}
               </>}
             </div>

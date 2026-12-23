@@ -489,8 +489,6 @@ def narrate_and_apply(
     return apply_narration(report_payload, narration, user_request=user_request)
 
 
-# ----------------------------------------------------------------------
-
 def _parse_narration(text: str, headings: list[str] | None = None) -> dict[str, Any] | None:
     """容错解析 LLM 的叙述输出。
 

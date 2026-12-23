@@ -23,9 +23,7 @@ import polars as pl
 from app.core.exceptions import ValidationException
 from app.data_engine.json_utils import json_safe
 
-# =========================================================
 # 内部工具
-# =========================================================
 
 # `n_unique()` 对 List / Struct 等不可哈希类型会抛原生异常；
 # 分析端点宁可退化也不要 500（见评估报告 E1）。
@@ -231,9 +229,7 @@ def _stats_of(stats: dict[str, Any], column: str, key: str) -> Any:
     return stats.get(f"{column}__{key}")
 
 
-# =========================================================
 # Profiling（analyze_schema、profile）
-# =========================================================
 
 SAMPLE_VALUES = 5
 
@@ -451,11 +447,9 @@ def _temporal_profile_from_stats(
     }
 
 
-# =========================================================
 # Quality（QualityIssue/QualityReport/QualityChecker 基类、
 # MissingChecker、DuplicateChecker、OutlierChecker、SchemaChecker、
 # compute_outlier_bounds、build_report）
-# =========================================================
 
 # 严重级别（由低到高）
 SEVERITY_LEVELS = ("info", "low", "medium", "high", "critical")
@@ -1139,10 +1133,8 @@ def build_report(
     )
 
 
-# =========================================================
 # EDA（EdaModule 基类、DescriptiveAnalyzer、CorrelationAnalyzer、
 # DistributionAnalyzer、EdaOutlierAnalyzer、VisualizationBuilder）
-# =========================================================
 
 
 class EdaModule(ABC):

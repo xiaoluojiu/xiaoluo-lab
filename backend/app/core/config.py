@@ -44,9 +44,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     PDF_FONT_PATH: str | None = None
 
-    # =========================================================
     # HTTP 边车能力（跨域 / 压缩 / 限流）
-    # =========================================================
     # 允许的跨域来源，逗号分隔。留空 ⇒ **不放松同源策略**
     # （开发时前端走 Vite proxy 同源；容器部署才需要显式放开前端域名）。
     # 生产示例：CORS_ALLOW_ORIGINS=https://lab.example.com
@@ -115,15 +113,20 @@ class Settings(BaseSettings):
     AGENT_TOOL_RETRIEVAL_TOP_K: int = 16
     AGENT_TOOL_RETRIEVAL_MIN_SCORE: float = 0.08
     AGENT_ENABLE_RESULT_COMPRESSION: bool = True
+    # 计划审批：开启后，每次运行在调用工具前先把可编辑的任务表交给用户确认。
+    # 默认关闭 —— 「零 Token 直接执行」是本平台的默认体验；
+    # 前端仍可通过请求级 plan_mode="review" 单次开启，或设为 auto 后由本开关决定。
+    AGENT_PLAN_REVIEW: bool = False
+    # 可选的大模型规划器：仅当配置了模型、且关键词路由未命中但文本像分析诉求时启用。
+    # 关闭后「没听懂的请求」一律走对话，不会产生任何规划 Token。
+    AGENT_LLM_PLANNER: bool = True
     # 第一层改造：规划前的 Pre-flight 检查。关闭后行为与改造前一致（直接规划）。
     AGENT_PREFLIGHT_ENABLED: bool = True
     # Pre-flight 是否读取列结构（只读 Parquet schema，不加载数据行）。
     # 关掉后「目标列是否明确」「任务类型是否矛盾」两项检查会自动跳过。
     AGENT_PREFLIGHT_READ_SCHEMA: bool = True
 
-    # =========================================================
     # 数据规模与吞吐（大数据接入）
-    # =========================================================
     # 单文件上传上限。默认 2 GiB；历史值曾是硬编码 100 MB，与「大数据平台」
     # 定位不符。放在配置里是为了让部署方按磁盘/内存实际容量调整，
     # 而不是改代码常量。
@@ -157,9 +160,7 @@ class Settings(BaseSettings):
     # 版本快照是否用 scan_parquet（懒执行 + 投影/谓词下推）替代全量解码。
     DATASET_LAZY_SCAN_ENABLED: bool = True
 
-    # =========================================================
     # 机器学习：内存治理（大数据集训练的硬约束）
-    # =========================================================
     # ★ 单次训练的最大样本数（0 = 不限制）。超过时**随机抽样**并在结果里
     # 显式告警。原因：sklearn 的估计器几乎都要求稠密 numpy 矩阵，
     # 10,000,000 行 × 767 列的 one-hot 结果 = 57.1 GiB，必然 OOM
@@ -180,9 +181,7 @@ class Settings(BaseSettings):
     # 在千万行上既算不完也算不下，必须采样。
     ML_MAX_SILHOUETTE_SAMPLES: int = 20_000
 
-    # =========================================================
     # 数据库连接器（拓展功能）
-    # =========================================================
     # 连接器口令的加密密钥（Fernet，32 字节 urlsafe base64）。
     # 留空 ⇒ 首次启动自动生成并写入 {MODEL_ROOT}/connector_secret.key（权限 0600）。
     # 生产环境应显式注入，避免多实例各自生成不同密钥导致解不开。
@@ -378,9 +377,7 @@ class Settings(BaseSettings):
         return f"{scheme}://{username}:***@{host}"
 
 
-# =====================================================================
 # 工具召回的类目关键词表（ToolRegistry 语义检索用）
-# =====================================================================
 # 放在配置里而不是塞进检索函数体，是为了让「补一个关键词」不需要改
 # retrieve_with_scores 的逻辑，也便于对不同语种分别维护。
 #
@@ -451,6 +448,18 @@ def _restore_persisted_llm(target: Settings) -> None:
         load_llm_overrides(target, target.data_root_path)
     except Exception as exc:  # noqa: BLE001 - 落盘是便利功能，读失败绝不能挡住启动
         logger.warning("恢复落盘的大模型配置失败，按环境变量 / .env 继续：%s", exc)
+        return
+    # 旧版本可能把 Anthropic 入口（/anthropic）或整条 /chat/completions 端点
+    # 落盘了。启动时归一一次，避免「配置文件里是对的、Agent 却一直 404」。
+    try:
+        from app.agent.llm import normalize_base_url
+
+        normalized = normalize_base_url(target.LLM_BASE_URL)
+        if normalized and normalized != target.LLM_BASE_URL:
+            logger.warning("Base URL 已自动归一：%s → %s", target.LLM_BASE_URL, normalized)
+            target.LLM_BASE_URL = normalized
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Base URL 归一失败，保持原值：%s", exc)
 
 
 settings = get_settings()

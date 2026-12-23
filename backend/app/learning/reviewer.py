@@ -301,9 +301,7 @@ class LearningReviewer:
             next_steps=next_steps,
         )
 
-    # ------------------------------------------------------------------
     # 检查项分派
-    # ------------------------------------------------------------------
 
     def _run_check(
         self,
@@ -508,9 +506,7 @@ class LearningReviewer:
 
         return CheckResult(idx, "data", check.label, True, "已校验")
 
-    # ------------------------------------------------------------------
     # 下一步建议
-    # ------------------------------------------------------------------
 
     def _build_next_steps(
         self, achieved: dict[int, bool], results: list[CheckResult]

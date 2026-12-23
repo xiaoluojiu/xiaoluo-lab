@@ -7,7 +7,37 @@
 
 from __future__ import annotations
 
-from app.agent.llm import LLMMessage, OpenAICompatibleProvider, _thinking_payload
+from app.agent.llm import (
+    LLMMessage,
+    OpenAICompatibleProvider,
+    _thinking_payload,
+    normalize_base_url,
+)
+
+
+def test_base_url_strips_anthropic_entry():
+    # 这是实际踩过的坑：把 Anthropic 兼容入口填进 OpenAI 兼容配置，
+    # 请求会发到 /anthropic/chat/completions，稳定 404。
+    assert normalize_base_url("https://api.deepseek.com/anthropic") == "https://api.deepseek.com"
+    assert normalize_base_url("https://api.deepseek.com/anthropic/v1") == "https://api.deepseek.com"
+
+
+def test_base_url_strips_pasted_endpoint_and_slash():
+    assert normalize_base_url("https://api.deepseek.com/v1/chat/completions") == "https://api.deepseek.com/v1"
+    assert normalize_base_url("https://api.deepseek.com/") == "https://api.deepseek.com"
+
+
+def test_base_url_adds_scheme_and_openai_v1():
+    assert normalize_base_url("api.deepseek.com") == "https://api.deepseek.com"
+    assert normalize_base_url("localhost:8000") == "http://localhost:8000"
+    assert normalize_base_url("api.openai.com") == "https://api.openai.com/v1"
+
+
+def test_provider_never_builds_double_chat_completions_url():
+    provider = OpenAICompatibleProvider(
+        "https://api.deepseek.com/anthropic", "deepseek-flash", "sk-test"
+    )
+    assert provider.base_url == "https://api.deepseek.com"
 
 
 class _FakeResp:

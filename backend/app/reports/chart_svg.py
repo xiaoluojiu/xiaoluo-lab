@@ -115,9 +115,7 @@ def to_svg_data_uri(chart: dict[str, Any]) -> str:
     return "data:image/svg+xml;utf8," + quote(raw)
 
 
-# ----------------------------------------------------------------------
 # 通用工具
-# ----------------------------------------------------------------------
 
 def _svg_open(title: str | None = None, height: int = H) -> str:
     parts = [
@@ -209,9 +207,7 @@ def _x_categorical(n: int) -> list[float]:
     return [ML + band * (i + 0.5) for i in range(n)]
 
 
-# ----------------------------------------------------------------------
 # 柱状 / 直方图
-# ----------------------------------------------------------------------
 
 def _bar(chart: dict[str, Any]) -> str:
     x = [str(v) for v in (chart.get("x") or [])]
@@ -239,9 +235,7 @@ def _bar(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 折线图
-# ----------------------------------------------------------------------
 
 def _xy_line(chart: dict[str, Any]) -> str:
     x = [str(v) for v in (chart.get("x") or [])]
@@ -275,9 +269,7 @@ def _xy_line(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 散点图
-# ----------------------------------------------------------------------
 def _scatter(chart: dict[str, Any]) -> str:
     xs = [float(v) for v in (chart.get("x") or []) if v is not None]
     ys = [float(v) for v in (chart.get("y") or []) if v is not None]
@@ -315,9 +307,7 @@ def _scatter(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 箱线图
-# ----------------------------------------------------------------------
 
 def _box(chart: dict[str, Any]) -> str:
     boxes = chart.get("boxes") or []
@@ -372,9 +362,7 @@ def _box(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 热力图（相关性）
-# ----------------------------------------------------------------------
 
 def _heat(chart: dict[str, Any]) -> str:
     cols = [str(c) for c in (chart.get("columns") or [])]
@@ -427,9 +415,7 @@ def _heat_color(v: float | None) -> str:
     return f"rgb({r},{g},{b})"
 
 
-# ----------------------------------------------------------------------
 # Q-Q 图
-# ----------------------------------------------------------------------
 
 def _qq(chart: dict[str, Any]) -> str:
     xs = [float(v) for v in (chart.get("x") or [])]
@@ -468,9 +454,7 @@ def _qq(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 分组柱状图
-# ----------------------------------------------------------------------
 
 def _grouped_bar(chart: dict[str, Any]) -> str:
     x = [str(v) for v in (chart.get("x") or [])]
@@ -514,9 +498,7 @@ def _grouped_bar(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 面积图（CDF）
-# ----------------------------------------------------------------------
 
 def _area(chart: dict[str, Any]) -> str:
     x = [str(v) for v in (chart.get("x") or [])]
@@ -544,9 +526,7 @@ def _area(chart: dict[str, Any]) -> str:
     return "".join(out)
 
 
-# ----------------------------------------------------------------------
 # 辅助
-# ----------------------------------------------------------------------
 
 def _chart_title(chart: dict[str, Any]) -> str | None:
     col = chart.get("column")

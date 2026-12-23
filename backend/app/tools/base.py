@@ -46,6 +46,11 @@ class ToolServices:
     experiment_service: Any | None = None  # ExperimentService
     connector_service: Any | None = None  # ConnectorService（外部数据库接入）
     db: Any | None = None  # SQLAlchemy Session（版本化操作需要）
+    #: 预算化 LLM Provider：工具内部需要模型时**只能**用它，不得自行 new。
+    #: ``None`` 表示本次运行已无预算（工具应降级，而不是另开通道）。
+    llm: Any | None = None
+    #: 当前运行的用量累加器（``TokenUsage``）；``None`` 表示非 Agent 上下文。
+    usage: Any | None = None
 
     def require(self, name: str) -> Any:
         service = getattr(self, name)

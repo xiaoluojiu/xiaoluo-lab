@@ -5,9 +5,10 @@
 - GET    /workflows/{id}                 详情
 - PUT    /workflows/{id}                 更新
 - DELETE /workflows/{id}                 删除
-- POST   /workflows/{id}/run             同步执行
+- POST   /workflows/{id}/run             异步执行（立即返回 run_id）
 - GET    /workflows/runs/{run_id}        运行状态/日志
 - POST   /workflows/runs/{run_id}/cancel 请求取消
+- GET    /workflows/{id}/runs            运行历史（持久化）
 - POST   /workflows/{id}/clone           克隆
 """
 
@@ -18,9 +19,13 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_data_engine_service, get_dataset_service, get_workflow_service
+from app.api.deps import get_workflow_service
+from app.core.database import SessionLocal
+from app.data_engine.service import DataEngineService
 from app.notifications import notify
 from app.schemas.common import ApiResponse
+from app.services.dataset_service import DatasetService
+from app.storage.service import get_storage
 from app.workflow.service import WorkflowRunHandle, WorkflowService
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -56,6 +61,8 @@ def _run_dict(handle: WorkflowRunHandle) -> dict[str, Any]:
         "workflow_id": handle.workflow_id,
         "status": str(handle.status.value),
         "result": result,
+        # 异步运行失败时前端靠它展示原因（result 可能为空）。
+        "error": handle.error,
     }
 
 
@@ -93,6 +100,16 @@ def cancel_run(
     return ApiResponse[dict](data={"cancelled": service.cancel(run_id)})
 
 
+@router.get("/{workflow_id}/runs", response_model=ApiResponse[list])
+def list_workflow_runs(
+    workflow_id: int,
+    limit: int = 20,
+    service: WorkflowService = Depends(get_workflow_service),
+) -> ApiResponse[list]:
+    """运行历史（重启后仍在）。limit 由服务侧再夹到 1..200。"""
+    return ApiResponse[list](data=service.list_runs(workflow_id, limit=limit))
+
+
 @router.get("/{workflow_id}", response_model=ApiResponse[dict])
 def get_workflow(
     workflow_id: int,
@@ -128,17 +145,38 @@ def run_workflow(
     workflow_id: int,
     body: WorkflowRunRequest,
     service: WorkflowService = Depends(get_workflow_service),
-    dataset_service=Depends(get_dataset_service),
-    data_engine_service=Depends(get_data_engine_service),
 ) -> ApiResponse[dict]:
-    """同步执行；数据类节点经 context 获得请求级服务。"""
-    context = {
-        **(body.context or {}),
-        "dataset_service": dataset_service,
-        "data_engine_service": data_engine_service,
-    }
-    handle = service.run(workflow_id, context=context)
-    _notify_workflow_done(handle, service)
+    """提交运行后**立即返回** run_id，节点在后台线程执行。
+
+    为什么不能再用请求级依赖
+    ------------------------
+    ``get_dataset_service`` 绑定的 DB Session 会在响应返回时关闭；后台线程
+    若继续用它，第一个数据节点就会报 "Session is closed"。因此这里传
+    ``context_factory``：线程启动后自己建 Session / Service，结束时释放。
+    """
+    base_context = dict(body.context or {})
+
+    def _build_context() -> dict[str, Any]:
+        db = SessionLocal()
+        dataset_service = DatasetService(db, get_storage())
+        return {
+            **base_context,
+            "dataset_service": dataset_service,
+            "data_engine_service": DataEngineService(dataset_service),
+            "_db": db,
+        }
+
+    def _close_context(run_context: dict[str, Any]) -> None:
+        db = run_context.get("_db")
+        if db is not None:
+            db.close()
+
+    handle = service.start(
+        workflow_id,
+        context_factory=_build_context,
+        on_cleanup=_close_context,
+        on_finish=lambda h: _notify_workflow_done(h, service),
+    )
     return ApiResponse[dict](data=_run_dict(handle))
 
 
